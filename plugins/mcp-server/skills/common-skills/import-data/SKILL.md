@@ -1,32 +1,52 @@
 # Data Imports
 
-How to run a Drivepoint data-import definition (Shopify, Amazon, TikTok,
-Cin7, finance, custom BigQuery pulls, etc.) into a customer plan's Excel
-workbook via the MCP tools.
+How to run, build, and manage Drivepoint data imports (Shopify, Amazon,
+TikTok, Cin7, finance, custom BigQuery pulls, etc.) that write into a
+customer plan's Excel workbook via the MCP tools.
 
 Reading this skill is required any time the user asks to "import",
-"refresh", "pull", or "sync" data into a plan, a tab, or the workbook,
-or names one of the stock imports (e.g. "DTC Retention", "Shopify raw
-pivot", "Amazon monthly", "Wholesale DC", "TikTok retention").
+"refresh", "pull", "sync", or "update the model", asks to build, change,
+share, or audit an import, or names one of the stock imports (e.g. "DTC
+Retention", "Shopify raw pivot", "Amazon monthly", "Wholesale DC",
+"TikTok retention").
 
-The MCP server exposes exactly three import tools:
+Two kinds of import exist. The listing marks each with `origin`:
 
-- `list_import_definitions` — read-only; returns every import available
-  to the current company, with each input already enriched by the
-  server.
-- `import_data` — starts an import that writes rows into a plan's
-  destination worksheet tab. Imports can take several minutes, so it runs
-  in the background on the server.
+- `system` — shipped by Drivepoint. Read-only. To change one, fork it.
+- `company` — authored by this company with `save_import`. Plain
+  `SELECT` SQL with typed `@params`, one destination tab.
+
+A model (plan) keeps its own list of imports. **Update model** runs every
+required import in that list, in order, with the inputs saved for that
+model.
+
+The import tools:
+
+- `list_import_definitions` — read-only. Every import available to the
+  company. Pass `plan_id` to also get that model's list (`model.entries`)
+  with a status per import.
+- `import_data` — runs one import (pass `definition_id`) or Update model
+  (omit it). Runs in the background on the server.
 - `get_import_status` — checks on a running import by `import_id`.
+- `get_import_definition` — read-only. An import's SQL, params, source
+  tables, columns, tab, revision and history.
+- `preview_import` — read-only. Dry-runs SQL and returns columns and the
+  first rows. Writes nothing.
+- `save_import` — creates, updates, forks, or archives a company import.
+- `add_import_to_model` / `remove_import_from_model` — edit the model's
+  list of imports. Neither runs anything.
+- `list_import_runs` / `get_import_run` — the import log.
+- `list_import_grants` / `update_import_grants` — who can view or edit a
+  company import.
 
-Everything else is out of scope. Do not use `run_query`,
-`list_datasets`, `list_tables`, `describe_table`, or any other
-data-catalog / schema tool as part of an import — the server has
-already resolved the inputs and the query.
+Exploring data to build an import is the one case where `get_schema` and
+`run_query` are in scope (see "Building or changing an import"). For
+*running* an import, do not use them: the server has already resolved the
+inputs and the query.
 
 ---
 
-## The one workflow
+## Running an import (the one workflow)
 
 Follow these steps in order. Never skip a step, never reorder them.
 
@@ -121,9 +141,9 @@ find yourself about to do one, stop and re-read this section.
   has already run the equivalent query and returned the result on
   `possibleValues`. Calling a catalog tool is redundant, slower, and
   usually rejected by the allowlist.
-- **Never send raw SQL as part of an import.** Templates live in
-  Firestore and are rendered server-side; the agent has no channel to
-  influence the query beyond the declared `field_values`.
+- **Never send raw SQL to `import_data`.** Running an import only takes
+  declared `field_values`. SQL goes through `preview_import` and
+  `save_import`, which validate it against the user's own data access.
 - **Never auto-select a value silently.** If you decide to use a
   default, say so ("I'll use the default: `retention_type = actuals`")
   so the user has a chance to override.
@@ -135,6 +155,119 @@ find yourself about to do one, stop and re-read this section.
   not guessable.
 
 ---
+
+---
+
+## Update model (refresh everything in a model)
+
+When the user says "update the model", "refresh all imports", or "push
+everything into the model":
+
+1. `list_company_plans` for the `plan_id`.
+2. `list_import_definitions({company_id, plan_id})`. Read `model.entries`.
+   Each has a `status`:
+   - `current` — nothing to do.
+   - `stale` — the import changed or a source table has newer data
+     (`reasons` says which).
+   - `failed` / `blocked` — the last run did not finish. `blocked` means
+     the runner lacks access to a source table.
+   - `never_run` — added but not run yet.
+   - `unavailable` — removed, archived, or not shared with this user.
+3. Tell the user what will run and which entries need attention.
+4. `import_data({company_id, plan_id})` with no `definition_id`.
+
+Update model runs only entries with `required: true`, in `order`, with each
+entry's saved inputs (`field_values` is ignored). One import failing or
+being blocked never stops the rest. The result is `success`, `partial`
+(some imports updated, others blocked or failed), or `failed`, with a
+`results` list showing what happened to each import and a `batch_id`.
+Report every blocked or failed import with its reason; do not describe a
+`partial` result as success. Polling works as for a single import: use
+`get_import_status`, never call `import_data` again.
+
+An import another person owns is run with the *runner's* data access. If
+the user cannot read a source table, nothing is written, the tab keeps its
+last import, and the message names the tables they need. Tell them to ask
+a company admin for access (Administration > Data access). Sharing an
+import never grants access to its data.
+
+---
+
+## Building or changing an import
+
+Use this when the user asks to create an import, change what one pulls, or
+fork a system import. A company import is one `SELECT` that fills one tab.
+
+1. **Check for an existing import.** `list_import_definitions` with
+   `scope: "all"`. If one already serves the purpose, offer to update it
+   instead of creating a duplicate.
+2. **Read the starting point.** For a change, `get_import_definition`
+   (SQL, params, columns, revision). For a system import it returns
+   `default_sql`: that import's query rendered with its default inputs.
+   Fork from that, not from the JavaScript `query_template`.
+3. **Explore the data.** `get_schema` and `run_query` to find the tables,
+   columns, and a few sample rows. Only tables the user can access are
+   visible; that is also what they can import.
+4. **Draft the SQL.** One `SELECT`, explicit `dataset.table` references,
+   no DDL or DML. Anything a user should be able to vary becomes a typed
+   `@param` declared in `params` with a default. Types: `string`,
+   `number`, `boolean`, `date`, `string_array`, `number_array`. Do not
+   concatenate values into the SQL.
+5. **Choose the tab.** `sheet` must start with `R - `, be at most 31
+   characters, and contain none of `\ / ? * [ ] :`. Every run clears and
+   rewrites that tab. If another import already writes it, say so;
+   `save_import` warns, and a model can list only one import per tab.
+6. **Preview.** `preview_import` with the draft `sql`, `params`, and
+   optional `param_values`. Show the user the columns and first rows and
+   confirm they are what the tab needs. If it fails with missing access,
+   report the tables named; do not rewrite the query to dodge the access
+   check.
+7. **Save only on request.** Call `save_import` only when the user's
+   latest message asks to save, and pass `user_requested_save: true`.
+   - New import: omit `import_id`.
+   - Change: pass `import_id`. A new revision is stored; the old one stays
+     in the history. Add a one-sentence `change_summary`.
+   - Fork a system or someone else's import: omit `import_id` and pass
+     `forked_from_import_id`.
+   - Retire: `status: "archived"`.
+   Relay `warnings` verbatim.
+8. **Put it in the model.** `add_import_to_model({company_id, plan_id,
+   import_id, inputs})`. If it reports a `replaced_import_id`, tell the
+   user which import it displaced from that tab. Use `pinned_revision` to
+   hold a model on one revision instead of following the latest.
+9. **Run it.** `import_data` with the `definition_id` (or Update model),
+   confirm the user wants to overwrite the tab first.
+
+Saving does not change any workbook, and adding to a model does not run
+anything. Only `import_data` writes to the workbook.
+
+To take an import out of a model, `remove_import_from_model`. The tab
+keeps what it last held; nothing is cleared. The import itself is not
+deleted.
+
+Sharing: `list_import_grants` shows who can view or edit; `update_import_grants`
+replaces the grants (subjects `user:{id}`, `group:{id}`, `company:{id}`).
+View lets someone read, run, and add the import to a model; edit lets them
+change it. Confirm the full resulting grant list with the user before
+replacing it.
+
+---
+
+## The import log
+
+Every run is logged, including failed and blocked ones.
+
+- `list_import_runs({company_id, plan_id, import_id?, batch_id?})` — who
+  ran what, with which revision, when, the outcome, and the row count.
+  Use `batch_id` (from an Update model result) for one update.
+- `get_import_run({company_id, plan_id, run_id})` — the SQL that ran, the
+  inputs, the source tables and when each was last modified, what changed
+  since the previous run of that import (revision, SQL, inputs, source
+  data), and `newer_data_available` for tables refreshed since.
+
+Use these for "why doesn't this number match" and "why did this tab
+change". If `newer_data_available` is non-empty, say another push would
+load newer data; do not re-run on your own.
 
 ## Handling common errors from `import_data`
 
@@ -154,6 +287,10 @@ The server returns actionable error strings. Map them to a next step:
   off for this company. List again and pick from the fresh response.
 - **`company "<id>" has no sharepoint_site_id`** — the company is not
   wired to a SharePoint site. Escalate; MCP cannot fix this.
+- **`You need access to \`<table>\` to run "<import>". Nothing was
+  written ...`** — the runner lacks access to a source table. Relay it
+  as written, including the table names, and stop. Do not retry or
+  substitute another import.
 - **Any BigQuery syntax error** — a template referenced a variable
   the user's `field_values` didn't set (defaults resolved, but the
   variable name in the template is different from the input key).
@@ -250,8 +387,10 @@ subset — the template consumes them as objects.
 
 ## Caching
 
-`list_import_definitions` results are cached server-side per
-`(company_id, cloudProjectId)` for five minutes. That is usually fine:
+The system import catalog in `list_import_definitions` is cached
+server-side per `(company_id, cloudProjectId)` for five minutes. Company
+imports, the model's list, and statuses are read live, and `save_import`
+clears the cache. That is usually fine:
 input `possibleValues` don't churn faster than that, and defaults are
 recomputed on every call anyway. If the user just changed a Firestore
 definition or expects a newly-added value in `possibleValues` and does
@@ -262,16 +401,18 @@ exposed over MCP.
 
 ## Out of scope
 
-The MCP import path exists to run individual `bigquery`-type imports
+The MCP import path runs `bigquery`-type imports and company imports
 end-to-end into a plan's workbook. It does not:
 
-- Run "Import All Default Tables" — that is an add-in feature.
+- Run "Import All Default Tables" — that is an add-in feature. Update
+  model covers the imports in the model's own list.
 - Support the FAM v2 R-GL replace sentinel (`r_gl_replace`) — run
   from the add-in.
 - Return the imported rows themselves — the tool writes them to
   Excel and reports `rowCount` only. If the user wants to see the
   rows in chat, run the equivalent analytical query via the read
-  tools instead of importing.
+  tools, or `preview_import` for a draft.
+- Edit a system import in place. Fork it with `save_import`.
 
 If a request lands outside those boundaries, tell the user and stop —
-do not synthesize a workaround with `run_query`.
+do not synthesize a workaround.
