@@ -245,9 +245,13 @@ if it is absent, say so rather than shipping an unbranded artifact.
      order-level table.
 2. **`net_sales` already includes returns** (returns and discounts are
    stored as negatives). Do not subtract returns again.
-3. **`net_revenue` = `net_sales` + `shipping` + `taxes`.** It is not
-   bottom-line revenue net of fees. For after-fees net, use
-   `net_revenue - total_fees`.
+3. **`net_revenue` = `net_sales` + `shipping`. It excludes tax.** Sales tax
+   is a passthrough, not revenue: merchant-collected tax is in `taxes`, and
+   tax a marketplace (Amazon, TikTok Shop) collects and remits is in
+   `marketplace_facilitator_taxes`. Never add either into revenue unless the
+   user explicitly asks for a tax-inclusive figure, and label it as such.
+   `net_revenue` is not bottom-line revenue net of fees. For after-fees net,
+   use `net_revenue + total_fees` (fees are stored as negatives).
 4. **Currency is per-row.** `currency` can differ across channels for the
    same customer. Either filter to one currency or aggregate by currency.
    Never combine currencies into a single total.
