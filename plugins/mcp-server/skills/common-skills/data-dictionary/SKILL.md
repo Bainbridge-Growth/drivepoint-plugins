@@ -28,7 +28,9 @@ Dataset: `{{env_prefix}}_dwh_mart` (in the customer's GCP project).
 | `financials_chart_of_accounts` | 1 row per (company, account) | table | Account dimension table. No period dimension. Hierarchy, class, type, sub-type. |
 | `financials_mapping_coverage` | 1 row per (company, financial_statement) | table | Mapping audit. Account-count and value-weighted coverage rates. |
 | `financials_invoices` | 1 row per invoice | table | QuickBooks AR invoice headers with aging. **QB customers only.** |
-| `financials_invoice_lines` | 1 row per (invoice, line) | table | QB invoice line items with parsed account-number family and revenue-line flag. **QB customers only.** |
+| `financials_invoice_lines` | 1 row per (invoice, line) | table | QB invoice line items with bundle components, discounts and a revenue-line flag. **QB customers only.** |
+| `financials_credit_memos` | 1 row per credit memo | table | QB AR credit memo headers (trade spend, deductions, returns) with remaining credit. **QB customers only.** |
+| `financials_credit_memo_lines` | 1 row per (credit memo, line) | table | QB credit memo line items, same rules as invoice lines. **QB customers only.** |
 | `financials_bills` | 1 row per bill | table | QB AP bills with vendor name and aging. **QB customers only.** |
 | `financials_payments` | 1 row per payment | table | QB payment records. **QB customers only.** |
 | `financials_purchases` | 1 row per purchase | table | QB purchase transactions with vendor name. **QB customers only.** |
@@ -45,13 +47,14 @@ those tenants and are **empty (but still queryable) for everyone else**. Only
 reach for them on explicitly week-level or intra-month questions; default to
 the monthly tables otherwise. See §"Weekly SmartModel" below.
 
-**Financials marts (fourth domain).** Fourteen `financials_*` tables in this same
+**Financials marts (fourth domain).** The `financials_*` tables in this same
 dataset expose the ERP general ledger, Drivepoint mapping status, and
 QuickBooks sub-ledger detail. The GL tables (`financials_general_ledger`,
 `financials_income_statement`, `financials_balance_sheet`,
 `financials_chart_of_accounts`, `financials_mapping_coverage`) are populated for
-every customer with a financial data connection. The ten QuickBooks-specific
-tables (`financials_invoices`, `financials_invoice_lines`, `financials_bills`,
+every customer with a financial data connection. The QuickBooks-specific
+tables (`financials_invoices`, `financials_invoice_lines`,
+`financials_credit_memos`, `financials_credit_memo_lines`, `financials_bills`,
 `financials_payments`, `financials_purchases`, `financials_journal_entries`,
 `financials_vendors`, `financials_items`, `financials_transactions`) exist for
 every tenant but are **empty for non-QB customers** (NetSuite, Xero, etc.).
@@ -673,13 +676,15 @@ Five tables built from the Drivepoint financial mapping pipeline.
 
 ### QuickBooks sub-ledger tables (QB customers only)
 
-Nine tables sourced from QuickBooks via Airbyte. Deduplicated to the latest
+Eleven tables sourced from QuickBooks via Airbyte. Deduplicated to the latest
 extract per entity ID.
 
 | Table | Grain | Use for |
 |---|---|---|
 | `financials_invoices` | 1 row per invoice | AR invoice headers with aging (is_open, days_past_due). |
-| `financials_invoice_lines` | (invoice, line) | Invoice line items with parsed account_number, account_number_family, and is_revenue_line flag. |
+| `financials_invoice_lines` | (invoice, line) | Invoice line items (bundle components, discounts) with account, account_number_family, and is_revenue_line flag. |
+| `financials_credit_memos` | 1 row per credit memo | AR credit memo headers (trade spend, distributor deductions, returns) with remaining credit. |
+| `financials_credit_memo_lines` | (credit memo, line) | Credit memo line items, built with the same rules as invoice lines. |
 | `financials_bills` | 1 row per bill | AP bills with vendor name and aging. |
 | `financials_payments` | 1 row per payment | Payment records with customer and method. |
 | `financials_purchases` | 1 row per purchase | Purchase transactions with vendor name, payment_type. |
@@ -792,8 +797,11 @@ QuickBooks AR invoice headers with computed aging fields.
 ### Table: `financials_invoice_lines`
 
 Invoice line items. Explodes each invoice's Line JSON into one row per
-economic line (sales items, discounts, allowances). SubTotal lines are
-excluded so line amounts foot to the invoice total.
+economic line (sales items, discounts, allowances, bundle components).
+SubTotal lines are excluded, so line amounts foot to the invoice total before
+sales tax (tax sits on the header). A bundle is replaced by its component
+items when they carry the same dollars, so a bundle is never counted twice.
+`SUM(amount) WHERE is_revenue_line` is net revenue.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -804,16 +812,50 @@ excluded so line amounts foot to the invoice total.
 | `currency` | STRING | Invoice currency |
 | `line_id` | STRING | Line ID within the invoice |
 | `line_num` | INT64 | Line sequence |
-| `detail_type` | STRING | e.g. SalesItemLineDetail, DescriptionOnly |
+| `detail_type` | STRING | e.g. SalesItemLineDetail, DiscountLineDetail, GroupLineDetail, DescriptionOnly |
 | `item_id`, `item_name` | STRING | Product/item |
-| `account_id`, `account_name` | STRING | GL account the line posts to (colon-separated hierarchy) |
+| `account_id`, `account_name` | STRING | GL account the line posts to (colon-separated hierarchy). A discount line carries its discount account. Joins to `financials_chart_of_accounts` on `account_id`. |
 | `tax_code` | STRING | e.g. TAX, NON |
-| `quantity` | FLOAT64 | Units vary by item (cases vs eaches) |
-| `unit_price` | FLOAT64 | Line unit price |
-| `amount` | FLOAT64 | Line amount, signed as booked |
+| `quantity` | FLOAT64 | Units vary by item (cases vs eaches). For a bundle component, the extended quantity. |
+| `unit_price` | FLOAT64 | Line unit price. Not scaled by bundle quantity. |
+| `amount` | FLOAT64 | Line amount. Negative on a discount line. |
 | `account_number` | STRING | Parsed from the leading alphanumeric prefix of `account_name` (e.g. `41310N`) |
 | `account_number_family` | STRING | First digit of `account_number`. Groups into families: 4 = revenue, 5 = COGS, 6-9 = expenses, 1-3 = balance sheet. |
-| `is_revenue_line` | BOOL | TRUE when the line posts to a 41xxx sales account |
+| `is_revenue_line` | BOOL | TRUE when the line's account is Income-type in `financials_chart_of_accounts` (`account_type = 'Income'`): sales plus contra revenue such as discounts, trade spend and returns. Other Income (interest, misc.) is excluded. Does not depend on account numbers. |
+| `bundle_item_id`, `bundle_item_name` | STRING | Bundle (group) item, for a bundle component or a bundle that could not be split |
+| `bundle_quantity` | FLOAT64 | Bundles on the line. NULL when the line is not part of a bundle. |
+| `is_bundle_component` | BOOL | TRUE when the row is a component expanded from a bundle |
+
+### Table: `financials_credit_memos`
+
+QuickBooks AR credit memo headers. Credit memos carry trade spend,
+distributor deductions, and returns. Line detail is in
+`financials_credit_memo_lines`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `credit_memo_id` | STRING | QuickBooks credit memo ID |
+| `transaction_date` | DATE | Credit memo date |
+| `doc_number` | STRING | Credit memo document number |
+| `customer_id`, `customer_name` | STRING | Customer credited |
+| `currency` | STRING | Credit memo currency |
+| `exchange_rate` | FLOAT64 | FX rate |
+| `total_amount`, `home_total_amount` | FLOAT64 | Credit total, positive as booked |
+| `remaining_credit` | FLOAT64 | Credit not yet applied to an invoice or refunded |
+| `is_open` | BOOL | TRUE when `remaining_credit` > 0 |
+| `customer_memo` | STRING | Message shown to the customer |
+| `memo` | STRING | Private note |
+
+### Table: `financials_credit_memo_lines`
+
+Credit memo line items, built with the same rules as
+`financials_invoice_lines` (bundle components, negative discount lines,
+SubTotal lines excluded) and the same columns, with `credit_memo_id` in
+place of `invoice_id`. Amounts are **positive as booked**: a credit
+reduces revenue, so subtract `SUM(amount) WHERE is_revenue_line` from
+invoice revenue to get revenue net of credits. Lines can also post to
+non-revenue accounts such as a trade-spend clearing account, which
+`is_revenue_line` correctly leaves out.
 
 ### Table: `financials_bills`
 
@@ -963,6 +1005,8 @@ to Drivepoint mappings so each line carries its category and mapping status.
 - `financials_mapping_coverage`: `company_id, financial_statement`
 - `financials_invoices`: `invoice_id`
 - `financials_invoice_lines`: `invoice_id, line_id`
+- `financials_credit_memos`: `credit_memo_id`
+- `financials_credit_memo_lines`: `credit_memo_id, line_id`
 - `financials_bills`: `bill_id`
 - `financials_payments`: `payment_id`
 - `financials_purchases`: `purchase_id`
@@ -995,7 +1039,10 @@ to Drivepoint mappings so each line carries its category and mapping status.
    configuration. Do not sum quantities across items without normalizing.
 6. **`account_number_family` on invoice lines is a single character.** Use it
    for broad classification (4 = revenue, 5 = COGS), not exact account
-   matching.
+   matching. It is NULL when the chart of accounts has no account numbers;
+   use `is_revenue_line` (account type) for revenue instead.
+7. **Credit memo amounts are positive.** Subtract them from invoice revenue;
+   do not add them. Invoice discount lines are already negative.
 
 ### Financials discovery patterns
 
@@ -1065,6 +1112,29 @@ FROM `{{env_prefix}}_dwh_mart.financials_invoice_lines`
 WHERE is_revenue_line
 GROUP BY 1
 ORDER BY total_revenue DESC
+```
+
+```sql
+-- Revenue by customer and month, net of credit memos
+WITH invoiced AS (
+    SELECT customer_name, DATE_TRUNC(transaction_date, MONTH) AS month, SUM(amount) AS amount
+    FROM `{{env_prefix}}_dwh_mart.financials_invoice_lines`
+    WHERE is_revenue_line
+    GROUP BY 1, 2
+),
+credited AS (
+    SELECT customer_name, DATE_TRUNC(transaction_date, MONTH) AS month, SUM(amount) AS amount
+    FROM `{{env_prefix}}_dwh_mart.financials_credit_memo_lines`
+    WHERE is_revenue_line
+    GROUP BY 1, 2
+)
+SELECT customer_name, month,
+       COALESCE(invoiced.amount, 0)                               AS invoiced_revenue,
+       COALESCE(credited.amount, 0)                               AS credits,
+       COALESCE(invoiced.amount, 0) - COALESCE(credited.amount, 0) AS net_revenue
+FROM invoiced
+FULL OUTER JOIN credited USING (customer_name, month)
+ORDER BY month DESC, net_revenue DESC
 ```
 
 ```sql
