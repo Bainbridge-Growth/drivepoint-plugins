@@ -5,11 +5,11 @@
 This repository is the **Drivepoint plugin marketplace** for Claude. It hosts
 Drivepoint's Claude products as separate, independently-installable plugins.
 
-| Plugin | What it does | Version |
-|--------|--------------|---------|
-| **`smartmodel`** | SmartModel Protocol v6.0 — the AI-readable grammar for Drivepoint Excel financial models, plus the full SmartModel skill library (builders, analysis, model ops, scenarios). This repo is the **canonical home** of the SmartModel Protocol specification. | 1.6.0 |
-| **`mcp-server`** | The Drivepoint MCP server — connects Claude to a brand's Drivepoint analytics data (read-only, BigQuery-backed marts, skills, and plans). | 0.1.4 |
-| **`chatgpt`** | ChatGPT and Codex package for the same MCP server. See `plugins/chatgpt/README.md`. | 1.0.0 |
+| Plugin           | What it does                                                                                                                                                                                                                                               | Version |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| **`smartmodel`** | SmartModel Protocol v6.0 — the AI-readable grammar for Drivepoint Excel financial models, plus the full SmartModel skill library (builders, analysis, model ops, scenarios). This repo is the **canonical home** of the SmartModel Protocol specification. | 1.6.0   |
+| **`mcp-server`** | The Drivepoint MCP server — connects Claude to a brand's Drivepoint analytics data (read-only, BigQuery-backed marts, skills, plans, and company context).                                                                                                 | 0.2.0   |
+| **`chatgpt`**    | ChatGPT and Codex package for the same MCP server. See `plugins/chatgpt/README.md`.                                                                                                                                                                        | 1.0.0   |
 
 ## Install
 
@@ -88,6 +88,7 @@ drivepoint-plugins/                          ← marketplace root
         common-skills/                       ← list_skills / get_skill (markdown only)
           analysis-skills-guide/
           artifact-style-guide/
+          context-guide/                     ← how to read and write company / personal context
           data-dictionary/
           drivepointify-models/              ← post-upload plan check; rules stay in the smartmodel skill
           example-artifacts/
@@ -107,6 +108,7 @@ drivepoint-plugins/                          ← marketplace root
         setup/SKILL.md
         answer-finance-question/SKILL.md
   .agents/plugins/marketplace.json           ← local ChatGPT / Codex marketplace
+  scripts/                                   ← brand and tool-name contract checks
   trial/
     welcome.md                               ← guided trial experience for prospects
   README.md
@@ -162,11 +164,13 @@ from ChatGPT with **Add custom MCP server** and OAuth, or install it from
 Share one of these links with prospects to launch a guided Drivepoint trial inside Claude:
 
 **Claude Desktop / mobile (deep link):**
+
 ```
 claude://claude.ai/new?q=Read%20https%3A%2F%2Fgithub.com%2FBainbridge-Growth%2Fdrivepoint-plugins%2Fblob%2Fmain%2Ftrial%2Fwelcome.md%20and%20follow%20the%20instructions%20inside%20it%20exactly
 ```
 
 **Browser (claude.ai):**
+
 ```
 https://claude.ai/new?q=Read%20https%3A%2F%2Fgithub.com%2FBainbridge-Growth%2Fdrivepoint-plugins%2Fblob%2Fmain%2Ftrial%2Fwelcome.md%20and%20follow%20the%20instructions%20inside%20it%20exactly
 ```
@@ -178,7 +182,8 @@ No install required. Works in any Claude surface: browser, Desktop app, or mobil
 **To update the trial experience**, edit `trial/welcome.md` and push to main. The link never changes.
 
 ## Related Repos
-| Repo | Purpose |
-|------|---------|
+
+| Repo                                                                                                    | Purpose                                                    |
+| ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
 | [drivepoint-smartmodel-templates](https://github.com/Bainbridge-Growth/drivepoint-smartmodel-templates) | Template content library (skills, imports, xlsx artifacts) |
-| [drivepoint-smartmodel-utils](https://github.com/Bainbridge-Growth/drivepoint-smartmodel-utils) | Python tools for conversion, generation, validation |
+| [drivepoint-smartmodel-utils](https://github.com/Bainbridge-Growth/drivepoint-smartmodel-utils)         | Python tools for conversion, generation, validation        |
