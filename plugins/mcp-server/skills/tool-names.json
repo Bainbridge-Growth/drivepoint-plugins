@@ -26,6 +26,7 @@
     "add_plan_row",
     "mark_key_driver_or_result",
     "preview_plan_scenario",
+    "get_plan_scenario_preview",
     "save_plan_scenario",
     "list_reports",
     "get_report",
@@ -50,6 +51,7 @@
   "allow_non_tool": [
     "get_data_from_warehouse",
     "import_id",
+    "preview_id",
     "create_artifact"
   ]
 }
