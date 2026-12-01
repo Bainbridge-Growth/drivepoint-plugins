@@ -307,6 +307,16 @@ rolled back — but treat saves as real: preview first, always.
    `app.drivepoint.io`. If the save is rejected for the author role, hand the
    definition to a Drivepoint admin instead of retrying.
 
+   **After a NEW report is created, ask the user once whether they want to
+   share it with team members** — one short question naming the report by title
+   (not for updates or `unchanged` saves). The save result carries a
+   `share_prompt` with the steps. If they say yes: `list_company_access` to find
+   the people they named, confirm view vs edit, then `list_report_grants` and
+   `update_report_grants` with the existing grants **plus** a `user:{id}` entry
+   per person (it replaces all grants, so never send only the new ones). Never
+   share without a yes; if sharing is refused for their role, tell them to ask a
+   Drivepoint admin.
+
 **Editing** (any request to update or change an existing report) is the same
 loop starting from `get_report`: fetch the definition and **always render its
 current state as a JSX artifact first** (marked **"Saved"**), so the user sees
