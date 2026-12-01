@@ -567,8 +567,9 @@ what static data allows.
 - Do **not** wire the "SAVE TO CURRENT PLAN" / "RUN EXPERIMENT" buttons to
   anything. If you render them (optional, for visual fidelity), they are
   inert and you must keep the source-footer caveat that the workbook is
-  not modified. Committing a scenario requires the Drivepoint webapp — say
-  so if the user asks.
+  not modified. If the user asks to keep the scenario, save it with
+  `save_plan_scenario` (see "Saving and sharing a scenario"), not from the
+  artifact.
 - Do not call the Anthropic API or any MCP server from inside the artifact
   for this skill — the scenario data is computed by Raptor before the
   artifact is built and passed in as static props/data.
@@ -632,8 +633,9 @@ Things that go wrong when the loop is not followed. Do not do these.
 9. **Reading tab names loosely.** `M - Monthly` (with spaces) is not the
    same as `M-Monthly`. Copy tab names verbatim from `get_valid_plan_tabs`.
 10. **Treating scenario output as final numbers.** The workbook is not
-    modified. If the user wants the scenario committed, that requires the
-    Drivepoint webapp — say so explicitly.
+    modified. If the user wants the scenario kept, save it with
+    `save_plan_scenario` in `save_as` mode (see "Saving and sharing a
+    scenario") — only when they ask.
 11. **Inventing the visualization layout.** The Scenario Preview /
     Scenario Details design is fixed (Figma `8019-297`). Build Layout A or
     Layout B as specified above — do not substitute a bare chart or a
@@ -673,6 +675,30 @@ Things that go wrong when the loop is not followed. Do not do these.
 
 All tools above are read-only from the model's perspective — nothing in the
 scenario-preview loop mutates the workbook.
+
+---
+
+## Saving and sharing a scenario
+
+Previews are never saved on their own. Only when the user asks to keep a
+scenario, call `save_plan_scenario` in `save_as` mode (a new model named by the
+user; `update` overwrites the source model, so use it only on an explicit
+request). Build `changes` from the preview's `appliedChanges` and pass
+`confirm: true` only after the user has approved what will be written.
+
+**After a successful `save_as`, ask the user whether they want to share the new
+scenario with team members** — one short question, naming the scenario by its
+name (never its id). The save result carries a `share_prompt` with the steps.
+If they say yes:
+
+1. `list_company_access` — find the people they named and their ids.
+2. Confirm who gets view vs edit.
+3. `list_plan_grants` for the new scenario, then `update_plan_grants` with the
+   existing grants **plus** a `user:{id}` entry per person. It replaces every
+   grant, so never send only the new ones.
+
+Never share without a yes. If the update is refused for the user's role, tell
+them to ask a Drivepoint admin.
 
 ---
 
