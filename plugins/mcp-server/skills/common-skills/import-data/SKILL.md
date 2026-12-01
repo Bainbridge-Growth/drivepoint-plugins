@@ -14,7 +14,9 @@ Two kinds of import exist. The listing marks each with `origin`:
 
 - `system` — shipped by Drivepoint. Read-only. To change one, fork it.
 - `company` — authored by this company with `save_import`. Plain
-  `SELECT` SQL with typed `@params`, one destination tab.
+  `SELECT` SQL, one destination tab. A saved import is a standard
+  Drivepoint import: it shows up in the Excel add-in's import list as
+  soon as it is saved, and `import_data` runs it like any other.
 
 A model (plan) keeps its own list of imports. **Update model** runs every
 required import in that list, in order, with the inputs saved for that
@@ -28,16 +30,15 @@ The import tools:
 - `import_data` — runs one import (pass `definition_id`) or Update model
   (omit it). Runs in the background on the server.
 - `get_import_status` — checks on a running import by `import_id`.
-- `get_import_definition` — read-only. An import's SQL, params, source
-  tables, columns, tab, revision and history.
+- `get_import_definition` — read-only. An import's SQL, source tables,
+  columns, tab, revision and history.
 - `preview_import` — read-only. Dry-runs SQL and returns columns and the
   first rows. Writes nothing.
-- `save_import` — creates, updates, forks, or archives a company import.
+- `save_import` — creates, updates, or forks a company import.
+- `delete_import` — deletes an import that was created with `save_import`.
 - `add_import_to_model` / `remove_import_from_model` — edit the model's
   list of imports. Neither runs anything.
 - `list_import_runs` / `get_import_run` — the import log.
-- `list_import_grants` / `update_import_grants` — who can view or edit a
-  company import.
 
 Exploring data to build an import is the one case where `get_schema` and
 `run_query` are in scope (see "Building or changing an import"). For
@@ -172,7 +173,7 @@ everything into the model":
    - `failed` / `blocked` — the last run did not finish. `blocked` means
      the runner lacks access to a source table.
    - `never_run` — added but not run yet.
-   - `unavailable` — removed, archived, or not shared with this user.
+   - `unavailable` — removed, or not available to this user.
 3. Tell the user what will run and which entries need attention.
 4. `import_data({company_id, plan_id})` with no `definition_id`.
 
@@ -185,11 +186,10 @@ Report every blocked or failed import with its reason; do not describe a
 `partial` result as success. Polling works as for a single import: use
 `get_import_status`, never call `import_data` again.
 
-An import another person owns is run with the *runner's* data access. If
-the user cannot read a source table, nothing is written, the tab keeps its
-last import, and the message names the tables they need. Tell them to ask
-a company admin for access (Administration > Data access). Sharing an
-import never grants access to its data.
+An import saved with `save_import` was checked against the data access of
+the person who saved it, and it then runs the same way for anyone in the
+company who can use data imports. Only save SQL the user is comfortable
+sharing with their company.
 
 ---
 
@@ -208,17 +208,16 @@ fork a system import. A company import is one `SELECT` that fills one tab.
 3. **Explore the data.** `get_schema` and `run_query` to find the tables,
    columns, and a few sample rows. Only tables the user can access are
    visible; that is also what they can import.
-4. **Draft the SQL.** One `SELECT`, explicit `dataset.table` references,
-   no DDL or DML. Anything a user should be able to vary becomes a typed
-   `@param` declared in `params` with a default. Types: `string`,
-   `number`, `boolean`, `date`, `string_array`, `number_array`. Do not
-   concatenate values into the SQL.
+4. **Draft the SQL.** One `SELECT`, no DDL or DML. Write every table as
+   `project.dataset.table` (the `cloudProjectId` from the company), in
+   backticks: the Excel add-in runs the query on its own, so a bare
+   `dataset.table` is rejected on save. Use literal values: imports do not
+   support `@params` yet, so to vary a value, update the import.
 5. **Choose the tab.** `sheet` must start with `R - `, be at most 31
    characters, and contain none of `\ / ? * [ ] :`. Every run clears and
    rewrites that tab. If another import already writes it, say so;
    `save_import` warns, and a model can list only one import per tab.
-6. **Preview.** `preview_import` with the draft `sql`, `params`, and
-   optional `param_values`. Show the user the columns and first rows and
+6. **Preview.** `preview_import` with the draft `sql`. Show the user the columns and first rows and
    confirm they are what the tab needs. If it fails with missing access,
    report the tables named; do not rewrite the query to dodge the access
    check.
@@ -227,10 +226,14 @@ fork a system import. A company import is one `SELECT` that fills one tab.
    - New import: omit `import_id`.
    - Change: pass `import_id`. A new revision is stored; the old one stays
      in the history. Add a one-sentence `change_summary`.
-   - Fork a system or someone else's import: omit `import_id` and pass
-     `forked_from_import_id`.
-   - Retire: `status: "archived"`.
-   Relay `warnings` verbatim.
+   - Fork a system import, or one not created with `save_import`: omit
+     `import_id` and pass `forked_from_import_id`.
+   - Remove: `delete_import` with `user_requested_delete: true`, only when
+     the user's latest message asks to delete it. The tab already in a
+     workbook is untouched, and a model that lists the import shows it as
+     `unavailable` until you run `remove_import_from_model`.
+   Saving and deleting need an admin or superAdmin role. Relay `warnings`
+   verbatim.
 8. **Put it in the model.** `add_import_to_model({company_id, plan_id,
    import_id, inputs})`. If it reports a `replaced_import_id`, tell the
    user which import it displaced from that tab. Use `pinned_revision` to
@@ -245,11 +248,8 @@ To take an import out of a model, `remove_import_from_model`. The tab
 keeps what it last held; nothing is cleared. The import itself is not
 deleted.
 
-Sharing: `list_import_grants` shows who can view or edit; `update_import_grants`
-replaces the grants (subjects `user:{id}`, `group:{id}`, `company:{id}`).
-View lets someone read, run, and add the import to a model; edit lets them
-change it. Confirm the full resulting grant list with the user before
-replacing it.
+Who can use it: every user in the company who can use data imports sees a
+saved import in the add-in and can run it. There are no per-import grants.
 
 ---
 
@@ -388,9 +388,9 @@ subset — the template consumes them as objects.
 ## Caching
 
 The system import catalog in `list_import_definitions` is cached
-server-side per `(company_id, cloudProjectId)` for five minutes. Company
-imports, the model's list, and statuses are read live, and `save_import`
-clears the cache. That is usually fine:
+server-side per `(company_id, cloudProjectId)` for five minutes. Imports
+saved with `save_import`, the model's list, and statuses are read live,
+and `save_import` and `delete_import` clear the cache. That is usually fine:
 input `possibleValues` don't churn faster than that, and defaults are
 recomputed on every call anyway. If the user just changed a Firestore
 definition or expects a newly-added value in `possibleValues` and does
@@ -413,6 +413,8 @@ end-to-end into a plan's workbook. It does not:
   rows in chat, run the equivalent analytical query via the read
   tools, or `preview_import` for a draft.
 - Edit a system import in place. Fork it with `save_import`.
+- Parameterize a saved import with `@params`, or share one with a subset
+  of users.
 
 If a request lands outside those boundaries, tell the user and stop —
 do not synthesize a workaround.
