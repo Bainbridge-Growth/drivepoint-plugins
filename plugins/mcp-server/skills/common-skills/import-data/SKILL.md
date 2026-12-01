@@ -232,7 +232,7 @@ fork a system import. A company import is one `SELECT` that fills one tab.
      the user's latest message asks to delete it. The tab already in a
      workbook is untouched, and a model that lists the import shows it as
      `unavailable` until you run `remove_import_from_model`.
-   Saving and deleting need an admin or superAdmin role. Relay `warnings`
+   Saving, deleting and previewing drafts are behind a feature flag and limited to superAdmin users for now; if the tool says it is not enabled, tell the user and stop. Relay `warnings`
    verbatim.
 8. **Put it in the model.** `add_import_to_model({company_id, plan_id,
    import_id, inputs})`. If it reports a `replaced_import_id`, tell the
