@@ -32,6 +32,10 @@ Dataset: `{{env_prefix}}_dwh_mart` (in the customer's GCP project).
 | `financials_credit_memos` | 1 row per credit memo | table | QB AR credit memo headers (trade spend, deductions, returns) with remaining credit. **QB customers only.** |
 | `financials_credit_memo_lines` | 1 row per (credit memo, line) | table | QB credit memo line items, same rules as invoice lines. **QB customers only.** |
 | `financials_bills` | 1 row per bill | table | QB AP bills with vendor name and aging. **QB customers only.** |
+| `financials_bill_payments` | 1 row per bill payment | table | QB AP payments to vendors (checks and card payments) with the paying bank or card. **QB customers only; empty until the bill_payments stream syncs.** |
+| `financials_bill_payment_lines` | 1 row per (bill payment, applied transaction) | table | What each vendor payment applies: bills, vendor credits, and other transactions. **QB customers only.** |
+| `financials_vendor_credits` | 1 row per vendor credit | table | QB AP vendor credit headers (supplier credits such as lost product or damage) with balance. **QB customers only; empty until the vendor_credits stream syncs.** |
+| `financials_vendor_credit_lines` | 1 row per (vendor credit, line) | table | QB vendor credit line items with description and expense account. **QB customers only.** |
 | `financials_payments` | 1 row per payment | table | QB payment records. **QB customers only.** |
 | `financials_purchases` | 1 row per purchase | table | QB purchase transactions with vendor name. **QB customers only.** |
 | `financials_journal_entries` | 1 row per journal entry | table | QB manual journal entries with nested line items. **QB customers only.** |
@@ -55,6 +59,8 @@ QuickBooks sub-ledger detail. The GL tables (`financials_general_ledger`,
 every customer with a financial data connection. The QuickBooks-specific
 tables (`financials_invoices`, `financials_invoice_lines`,
 `financials_credit_memos`, `financials_credit_memo_lines`, `financials_bills`,
+`financials_bill_payments`, `financials_bill_payment_lines`,
+`financials_vendor_credits`, `financials_vendor_credit_lines`,
 `financials_payments`, `financials_purchases`, `financials_journal_entries`,
 `financials_vendors`, `financials_items`, `financials_transactions`) exist for
 every tenant but are **empty for non-QB customers** (NetSuite, Xero, etc.).
@@ -686,6 +692,10 @@ extract per entity ID.
 | `financials_credit_memos` | 1 row per credit memo | AR credit memo headers (trade spend, distributor deductions, returns) with remaining credit. |
 | `financials_credit_memo_lines` | (credit memo, line) | Credit memo line items, built with the same rules as invoice lines. |
 | `financials_bills` | 1 row per bill | AP bills with vendor name and aging. |
+| `financials_bill_payments` | 1 row per bill payment | AP payments to vendors with pay type and the paying bank or card account. |
+| `financials_bill_payment_lines` | (bill payment, applied transaction) | What each vendor payment applies (Bill, VendorCredit, and others), with `bill_id` set for Bills. |
+| `financials_vendor_credits` | 1 row per vendor credit | AP vendor credit headers (supplier credits) with balance and `is_open`. |
+| `financials_vendor_credit_lines` | (vendor credit, line) | Vendor credit line items with description and expense account. |
 | `financials_payments` | 1 row per payment | Payment records with customer and method. |
 | `financials_purchases` | 1 row per purchase | Purchase transactions with vendor name, payment_type. |
 | `financials_journal_entries` | 1 row per journal entry | Manual journal entries with nested line_items JSON. |
@@ -877,6 +887,69 @@ QuickBooks AP bills with vendor name and computed aging fields.
 | `is_open` | BOOL | TRUE when balance > 0 |
 | `days_past_due` | INT64 | Days past due. NULL if not overdue or fully paid. |
 
+### Table: `financials_bill_payments`
+
+QuickBooks AP bill payments to vendors. Applied bills and credits are in
+`financials_bill_payment_lines`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `bill_payment_id` | STRING | QuickBooks bill payment ID |
+| `transaction_date` | DATE | Payment date |
+| `doc_number` | STRING | Check or reference number |
+| `vendor_id`, `vendor_name`, `vendor_company_name` | STRING | Vendor (name resolved via vendor master) |
+| `total_amount` | FLOAT64 | Payment total, positive as booked |
+| `pay_type` | STRING | `Check` or `CreditCard` |
+| `payment_account_id`, `payment_account_name` | STRING | Bank account (Check) or credit card (CreditCard) the payment came from. NULL for zero-total checks with no bank account. |
+| `ap_account_id`, `ap_account_name` | STRING | AP posting account |
+| `department_id`, `department_name` | STRING | Department |
+| `currency` | STRING | Payment currency |
+| `exchange_rate` | FLOAT64 | FX rate |
+| `memo` | STRING | Private note |
+
+### Table: `financials_bill_payment_lines`
+
+One row per transaction a bill payment applies. Payment header fields
+(date, vendor, pay type, payment account, total) are repeated on each line.
+
+| Column | Type | Notes |
+|---|---|---|
+| `bill_payment_id` | STRING | Joins to `financials_bill_payments` |
+| `transaction_date`, `vendor_id`, `vendor_name` | DATE, STRING, STRING | Copied from the payment header |
+| `pay_type`, `payment_account_id`, `payment_account_name` | STRING | Copied from the payment header |
+| `currency` | STRING | Payment currency |
+| `line_num` | INT64 | Position of the line within the payment, starting at 1 |
+| `linked_txn_id` | STRING | ID of the transaction the line applies |
+| `linked_txn_type` | STRING | `Bill`, `VendorCredit`, `Deposit`, `Purchase`, or `JournalEntry` |
+| `bill_id` | STRING | Set only when `linked_txn_type = 'Bill'`. Joins to `financials_bills`. |
+| `amount` | FLOAT64 | Amount applied, positive as booked |
+
+### Table: `financials_vendor_credits`
+
+QuickBooks AP vendor credits, such as supplier credits for lost product or
+damage. Line detail is in `financials_vendor_credit_lines`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `vendor_credit_id` | STRING | QuickBooks vendor credit ID |
+| `transaction_date` | DATE | Credit date |
+| `doc_number` | STRING | Document number |
+| `vendor_id`, `vendor_name`, `vendor_company_name` | STRING | Vendor (name resolved via vendor master) |
+| `total_amount` | FLOAT64 | Credit total, positive as booked |
+| `balance` | FLOAT64 | Credit not yet applied to a bill or refunded |
+| `is_open` | BOOL | TRUE when `balance` > 0 |
+| `ap_account_id`, `ap_account_name` | STRING | AP posting account |
+| `department_id`, `department_name` | STRING | Department |
+| `currency` | STRING | Credit currency |
+| `exchange_rate` | FLOAT64 | FX rate |
+| `memo` | STRING | Private note |
+
+### Table: `financials_vendor_credit_lines`
+
+Vendor credit line items, built with the same rules as `financials_bill_lines`
+(SubTotal lines excluded) and the same columns, with `vendor_credit_id` in place
+of `bill_id`. Amounts are **positive as booked** and foot to the credit total.
+
 ### Table: `financials_payments`
 
 QuickBooks payment records.
@@ -1008,6 +1081,10 @@ to Drivepoint mappings so each line carries its category and mapping status.
 - `financials_credit_memos`: `credit_memo_id`
 - `financials_credit_memo_lines`: `credit_memo_id, line_id`
 - `financials_bills`: `bill_id`
+- `financials_bill_payments`: `bill_payment_id`
+- `financials_bill_payment_lines`: `bill_payment_id, line_num`
+- `financials_vendor_credits`: `vendor_credit_id`
+- `financials_vendor_credit_lines`: `vendor_credit_id, line_id`
 - `financials_payments`: `payment_id`
 - `financials_purchases`: `purchase_id`
 - `financials_journal_entries`: `journal_entry_id`
@@ -1043,6 +1120,11 @@ to Drivepoint mappings so each line carries its category and mapping status.
    use `is_revenue_line` (account type) for revenue instead.
 7. **Credit memo amounts are positive.** Subtract them from invoice revenue;
    do not add them. Invoice discount lines are already negative.
+8. **Bill payment line amounts are positive and can apply any transaction
+   type.** Bill lines minus vendor credit lines equal the payment total for
+   almost every payment. A few zero-total or journal-entry payments do not
+   foot, so filter on `linked_txn_type` rather than assuming every line is a
+   bill. Use `bill_id` to join to `financials_bills`.
 
 ### Financials discovery patterns
 
