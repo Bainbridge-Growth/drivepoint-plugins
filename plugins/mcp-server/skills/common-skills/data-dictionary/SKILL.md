@@ -15,6 +15,7 @@ Dataset: `{{env_prefix}}_dwh_mart` (in the customer's GCP project).
 |---|---|---|---|
 | `ecommerce_transactions_order_level` | 1 row per (order, transaction_type) | table | Order-level totals, channel comparisons, geo, fees |
 | `ecommerce_transactions_line_item_level` | 1 row per (line_item, transaction_type) | table | SKU / product / category analysis |
+| `ecommerce_tiktok_seller_center_tieout` | 1 row per (company, channel, store, currency, date basis, month) | table | **TikTok Shop only.** Gross sales → net sales → fees by type → settlement by month, in the layout of Seller Center's Financial Summary. Use it for TikTok fees, payouts and any figure that must tie to Seller Center. Empty for customers without TikTok Shop v2. |
 | `smartmodel` | 1 row per (company, plan, tab, month, metric) | view | Forecasts, multi-plan comparisons, full model |
 | `smartmodel_actuals` | 1 row per (company, month, metric) | view | Default for "how did we actually do" |
 | `smartmodel_actuals_vs_forecast` | 1 row per (company, forecast plan, month, metric) | table | Budget vs. actual, variance, forecast accuracy. **Row-multiplied by # of forecast plans — always filter by `plan_id` first or queries fan out.** |
@@ -123,7 +124,7 @@ Order- and return-grain ecommerce. Source of truth for order-level totals.
 | `net_revenue` | FLOAT64 | = `net_sales + shipping + taxes` (NOT after-fees) |
 | `retail_delivery_fee`, `referral_fee`, `shipping_fee`, `affiliate_ads_commission`, `affiliate_commission`, `affiliate_partner_commission`, `commission_fees`, `fulfillment_fees`, `other_fees` | FLOAT64 | Selling expenses. NULL on channels where they don't apply (e.g. `commission_fees` is Amazon-only; `retail_delivery_fee` and `affiliate_*` are TikTok-only). NULL means "not applicable," not "missing data." Never blanket-`COALESCE(..., 0)` across channels. |
 | `total_fees` | FLOAT64 | Sum of the above |
-| `adjustments`, `settlement_amount` | FLOAT64 | TikTok-style settlement detail |
+| `adjustments`, `settlement_amount` | FLOAT64 | TikTok-style settlement detail. For TikTok fees, shipping and settlement by month, prefer `ecommerce_tiktok_seller_center_tieout`: it is dated by statement and ties to Seller Center, while this table is dated by order and its `shipping_fee` is a net shipping credit, not a fee (see that table). |
 | `city`, `province`, `province_code`, `zip`, `country`, `country_code` | STRING | Shipping geo |
 | `company` | STRING | Shipping address company field |
 
@@ -166,6 +167,115 @@ column** (it's `0`, not NULL, on order rows, so `SUM(returns)` across all
 rows works without a `transaction_type` filter). For everything else
 (gross sales, discounts, fees), filter `transaction_type = 'order'` or use
 the order-level table.
+
+---
+
+## Table: `ecommerce_tiktok_seller_center_tieout`
+
+TikTok Shop money by month, laid out like Seller Center's Financial Summary.
+**Use this table, not `ecommerce_transactions_order_level`, for TikTok fees,
+settlement/payout and any figure the customer will compare to Seller Center.**
+Customers without TikTok Shop v2 have no rows.
+
+**Grain.** One row per `company_id`, `channel`, `store`, `currency`,
+`date_basis` and `period_month`. **Always filter `date_basis` to one value or
+every figure is counted twice.**
+
+| `date_basis` | `period_month` is | Use for |
+|---|---|---|
+| `statement_date` | Month of the statement TikTok issued (UTC). | **Default.** Ties to Seller Center and to payouts. |
+| `order_created_date` | Month the order was placed, in the store's timezone. | Comparing with other order-dated tables, such as `ecommerce_transactions_order_level`. |
+
+Both bases hold the same statement items, so their lifetime totals are equal.
+Only the month a figure falls in differs, because a statement is issued days
+after the order.
+
+**Sign convention (TikTok's own).** Fees, refunds and discounts are **negative**.
+`shipping_cost` is **positive** when TikTok credits the seller. For every row:
+
+```
+settlement = net_sales + shipping_cost + total_fees + adjustments
+```
+
+**Seller Center P&L, top to bottom:**
+
+| Line | Column(s) | Notes |
+|---|---|---|
+| Gross Sales | `gross_sales` | Includes cancelled orders TikTok settled. |
+| Gross Sales Refund | `gross_sales_refund` | Negative. Includes the reversal of cancelled orders. |
+| Seller discount | `seller_discount`, `seller_discount_refund` | Negative / positive. |
+| **Net Sales** | `net_sales` | = gross + refund + seller discounts. **Excludes shipping.** |
+| Shipping | `shipping_cost` | Net shipping credit (see below). |
+| **Revenue before fees** | `revenue_before_fees` | = `net_sales + shipping_cost`. **Some customers (DIBS) call this "net sales".** If a customer's number is higher than `net_sales` by about the shipping amount, use this column. |
+| Fees | `referral_fee`, `affiliate_commission`, `affiliate_ads_commission`, `affiliate_partner_commission`, `platform_commission`, `refund_administration_fee`, `retail_delivery_fee`, `other_fees` | All negative. Add up to `total_fees`. |
+| **Total fees** | `total_fees` | TikTok's `fee_amount`. |
+| Adjustments | `adjustments` | See caveat below. |
+| **Settlement** | `settlement` | What TikTok pays out for the statements. |
+
+**Shipping.** `shipping_cost` is TikTok's net shipping line, and the lines below
+add up to it: `customer_paid_shipping_fee` (+), `customer_paid_shipping_fee_refund` (−),
+`shipping_fee_subsidy` (+), `return_shipping_fee` (−), `actual_shipping_fee`,
+`promo_shipping_incentive`, `fbm_shipping_cost`, `fbt_shipping_cost`,
+`fbt_fulfillment_fee`, `fbt_fulfillment_fee_reimbursement`, and
+`other_shipping_cost` (what TikTok includes but does not itemize). It is often
+positive because customers pay shipping and TikTok subsidizes it. That is TikTok's
+own sign, not a data error. **Do not call a positive `shipping_cost` a fee.**
+`ecommerce_transactions_order_level.shipping_fee` is the same figure on an
+order-date basis.
+
+**Subsidies and tax (reference only; not part of `settlement`).**
+`platform_discount`, `platform_discount_refund` and `platform_refund_subsidy` are
+money TikTok funds for customers. `sales_tax`, `sales_tax_payment` and
+`sales_tax_refund` are tax TikTok collects and remits.
+
+**Other columns.** `cancelled_gross_sales` and `cancelled_gross_sales_refund`
+(the cancelled-order share of gross sales), `settled_orders` (distinct orders
+with a settled item), `sample_orders` (free samples; filled on
+`order_created_date` only, NULL on `statement_date`; they settle at $0).
+
+**Known gaps. Say so when they matter to the answer.**
+
+- **`adjustments` is only the order-linked adjustments, and is $0 for most
+  customers.** TikTok's order-linked statement feed has no statement-level
+  items such as ad-spend deductions, reimbursements and platform adjustments. A
+  payout in Seller Center can therefore differ from `settlement` by those
+  amounts (for DIBS, a few hundred dollars in most months and $4.9K in
+  March 2026).
+- **`other_fees`** is the part of `total_fees` that TikTok does not itemize. It
+  is near $0 until late 2025 and about 5% of net sales from March 2026 for
+  DIBS. It is real money TikTok deducted, not an error, but its name in Seller
+  Center is not available through the API.
+- `net_sales` is TikTok's net sales amount. It differs from
+  `ecommerce_transactions_order_level.net_sales` by a small timing amount,
+  because that table uses order totals and this one uses statement items.
+
+**Choosing between tables.**
+
+| Question | Table | Basis |
+|---|---|---|
+| TikTok fees, settlement, payout, "tie to Seller Center" | `ecommerce_tiktok_seller_center_tieout` | `statement_date` |
+| TikTok fees on the same month an order was placed | `ecommerce_tiktok_seller_center_tieout` | `order_created_date` |
+| Order, customer, SKU or geo detail for TikTok | `ecommerce_transactions_order_level` / `_line_item_level` | order date |
+
+`ecommerce_transactions_order_level.total_fees` for TikTok equals the tie-out's
+`total_fees` less the fees on settled cancelled, sample and replacement orders
+(under 0.3% for DIBS), because that table holds only orders in the orders model.
+Use the tie-out as canonical for TikTok fee totals.
+
+**Example. TikTok Shop fees and settlement by month for 2026:**
+
+```sql
+SELECT period_month,
+       net_sales, shipping_cost, revenue_before_fees,
+       referral_fee, affiliate_commission, affiliate_ads_commission,
+       other_fees, total_fees, adjustments, settlement
+FROM `{{env_prefix}}_dwh_mart.ecommerce_tiktok_seller_center_tieout`
+WHERE date_basis = 'statement_date'
+  AND period_month BETWEEN '2026-01-01' AND '2026-12-01'
+ORDER BY period_month
+```
+
+(Add `GROUP BY` and `SUM()` when the customer has several stores or channels.)
 
 ---
 
