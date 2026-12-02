@@ -191,7 +191,7 @@ Only the month a figure falls in differs, because a statement is issued days
 after the order.
 
 **Sign convention (TikTok's own).** Fees, refunds and discounts are **negative**.
-`shipping_cost` is **positive** when TikTok credits the seller. For every row:
+`shipping_cost` can be either sign (see Shipping). For every row:
 
 ```
 settlement = net_sales + shipping_cost + total_fees + adjustments
@@ -205,21 +205,26 @@ settlement = net_sales + shipping_cost + total_fees + adjustments
 | Gross Sales Refund | `gross_sales_refund` | Negative. Includes the reversal of cancelled orders. |
 | Seller discount | `seller_discount`, `seller_discount_refund` | Negative / positive. |
 | **Net Sales** | `net_sales` | = gross + refund + seller discounts. **Excludes shipping.** |
-| Shipping | `shipping_cost` | Net shipping credit (see below). |
+| Shipping | `shipping_cost` | Net shipping line; sign depends on the seller (see below). |
 | **Revenue before fees** | `revenue_before_fees` | = `net_sales + shipping_cost`. **Some customers (DIBS) call this "net sales".** If a customer's number is higher than `net_sales` by about the shipping amount, use this column. |
-| Fees | `referral_fee`, `affiliate_commission`, `affiliate_ads_commission`, `affiliate_partner_commission`, `platform_commission`, `refund_administration_fee`, `retail_delivery_fee`, `other_fees` | All negative. Add up to `total_fees`. |
+| Fees | `referral_fee`, `affiliate_commission`, `affiliate_ads_commission`, `affiliate_partner_commission`, `platform_commission`, `refund_administration_fee`, `retail_delivery_fee`, `other_fees` | Negative (positive only when TikTok returns a fee on a refund). Add up to `total_fees`. |
 | **Total fees** | `total_fees` | TikTok's `fee_amount`. |
 | Adjustments | `adjustments` | See caveat below. |
 | **Settlement** | `settlement` | What TikTok pays out for the statements. |
 
-**Shipping.** `shipping_cost` is TikTok's net shipping line, and the lines below
-add up to it: `customer_paid_shipping_fee` (+), `customer_paid_shipping_fee_refund` (−),
-`shipping_fee_subsidy` (+), `return_shipping_fee` (−), `actual_shipping_fee`,
-`promo_shipping_incentive`, `fbm_shipping_cost`, `fbt_shipping_cost`,
-`fbt_fulfillment_fee`, `fbt_fulfillment_fee_reimbursement`, and
-`other_shipping_cost` (what TikTok includes but does not itemize). It is often
-positive because customers pay shipping and TikTok subsidizes it. That is TikTok's
-own sign, not a data error. **Do not call a positive `shipping_cost` a fee.**
+**Shipping.** `shipping_cost` is TikTok's net shipping line. These lines add up
+to it, with `other_shipping_cost` taking what TikTok includes but does not
+itemize: `customer_paid_shipping_fee` (+), `customer_paid_shipping_fee_refund` (−),
+`shipping_fee_subsidy` (+), `return_shipping_fee` (−), `promo_shipping_incentive`,
+`shipping_cost_discount`, `refund_shipping_cost_discount`, `fbm_shipping_cost`,
+`fbt_shipping_cost`, `fbt_fulfillment_fee` (−), `fbt_fulfillment_fee_reimbursement`,
+`shipping_insurance_fee` and `signature_confirmation_fee`. `actual_shipping_fee`
+is TikTok's actual shipping cost and is a **memo line, not part of that sum**.
+The sign depends on the seller. For a seller that ships itself (DIBS),
+`shipping_cost` is usually positive: customers pay shipping and TikTok subsidizes
+it. That is TikTok's own sign, not a data error. For a seller on Fulfilled by
+TikTok (JoySpring, Lys), it is negative, because it includes the FBT fulfillment
+fee. **Never call `shipping_cost` a fee or flip its sign.**
 `ecommerce_transactions_order_level.shipping_fee` is the same figure on an
 order-date basis.
 
@@ -242,9 +247,12 @@ with a settled item), `sample_orders` (free samples; filled on
   amounts (for DIBS, a few hundred dollars in most months and $4.9K in
   March 2026).
 - **`other_fees`** is the part of `total_fees` that TikTok does not itemize. It
-  is near $0 until late 2025 and about 5% of net sales from March 2026 for
-  DIBS. It is real money TikTok deducted, not an error, but its name in Seller
-  Center is not available through the API.
+  is mostly a percentage-of-sales fee: about 0.5% of net sales from late 2025,
+  about 4% to 5% from spring 2026 (7% to 8% for Lys since June 2026), higher in
+  campaign periods. Every TikTok Shop customer shows the same pattern. It is
+  money TikTok deducted and it is inside `settlement`; only its name in Seller
+  Center is not available through the API. Report it as "other TikTok fees",
+  not as an error, and do not drop it from a fee total.
 - `net_sales` is TikTok's net sales amount. It differs from
   `ecommerce_transactions_order_level.net_sales` by a small timing amount,
   because that table uses order totals and this one uses statement items.
