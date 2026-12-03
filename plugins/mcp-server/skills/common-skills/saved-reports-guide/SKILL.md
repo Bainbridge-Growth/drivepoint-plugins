@@ -89,8 +89,8 @@ show or save the report, unless the user asked for that deviation.
 
 1. **A definition, not an artifact.** A report the user may keep is a structured
    definition (`header`, `controls`, `blocks`) with live queries. Do not save a
-   React artifact as the report: an artifact-linked report is a static copy
-   whose numbers never refresh, with no native controls or CSV download.
+   React artifact as the report: `save_report` cannot save an artifact, and a
+   static copy of one has no live queries, native controls, or CSV download.
 2. **Controls live in the Controls side panel.** Put every filter and view
    control in `report.controls`; Drivepoint draws them in the side panel. Never
    put controls, pickers, or "use the filter above" instructions in the report
@@ -581,9 +581,10 @@ Limits (state these honestly, don't imply otherwise):
   changes nothing returns `action: "unchanged"` and creates no version. Use
   `status: "archived"` to retire a report, only when the user agrees; do not
   overwrite a report with an empty `report` to "delete" it.
-- An artifact-linked save (`artifact_id`) is a static copy. Make one only when
-  the user explicitly asks to keep that exact artifact as a static report, and
-  pass `allow_static_snapshot: true`.
+- A report cannot be saved from an artifact. `save_report` takes the report
+  blocks and queries only; to keep what an artifact shows, rebuild it as a
+  definition with live queries (see "Converting an existing report or
+  artifact").
 - A save is always user-initiated (see Golden rules). Do not auto-save, save
   "to be helpful", or re-save on your own after an edit.
 - One tenant per definition. For the same report across tenants, save the
