@@ -39,6 +39,11 @@ Dataset: `{{env_prefix}}_dwh_mart` (in the customer's GCP project).
 | `financials_vendors` | 1 row per vendor | table | QB vendor master. **QB customers only.** |
 | `financials_items` | 1 row per item | table | QB item/product master. **QB customers only.** |
 | `financials_transactions` | 1 row per transaction line | table | Transaction-level drill-down with Drivepoint mappings. **QB customers only.** |
+| `marketing_ad_spend_campaign_day` | 1 row per (day, ad platform, account, campaign, network, device) | table | Daily ad spend with platform-claimed purchases and revenue. **Ad-enabled customers only** (Meta, Google Ads, TikTok, Amazon Ads). |
+| `marketing_spend_channel_day` | 1 row per (sales channel, day) | table | Daily ad spend beside net sales per channel: MER, nCAC, TACoS, with `ads_complete` / `currency_complete` flags. **Ad-enabled customers only.** |
+| `marketing_spend_tieout_month` | 1 row per (ad platform, month) plus 1 row per ledger account, class and month | table | Monthly ad-platform spend beside the Direct Advertising ledger accounts. **Ad-enabled customers only.** |
+| `marketing_offline_spend_month` | 1 row per (ledger account, class, month) | table | Monthly ledger spend for Other Advertising, Other Marketing and Marketing Agency. **Ad-enabled customers only.** |
+| `marketing_feed_health_day` | 1 row per (ad product, day) | table | Daily ad-feed health flags: missing days, zero runs, tie-out drift. **Ad-enabled customers only.** |
 
 Ignore `mart_test_model` — internal pipeline check.
 
@@ -70,6 +75,14 @@ customers whose SuiteQL loader runs (empty otherwise). Use the `financials_*`
 marts for Drivepoint-category statements; use `netsuite_*` for NetSuite-native
 statements, transaction drill, cost and AP. Full schema in the "NetSuite
 domain" section at the bottom of this document.
+
+**Marketing marts (sixth domain).** Customers with ad accounts connected and
+the ads marts enabled also have five `marketing_*` marts in this same dataset:
+daily ad spend by platform, spend and efficiency by sales channel, a monthly
+tie-out to the books, ledger-only marketing spend, and feed health. Every
+tenant has the tables; they are **empty for customers where the ads marts are
+not enabled**. Full schema in the "Marketing domain" section at the bottom of
+this document. For ad spend, read these marts before any other table.
 
 **Retail marts (third domain).** Brands with a retail data feed (Alloy / Muffin)
 also have ten `retail_*` marts in this same dataset — POS sell-through,
@@ -1573,4 +1586,254 @@ FROM `{{env_prefix}}_dwh_mart.netsuite_ap_vendor_bill`
 WHERE is_open
 GROUP BY 1
 ORDER BY open_balance DESC
+```
+
+---
+
+## Marketing domain
+
+A sixth mart family. Same dataset, `{{env_prefix}}_dwh_mart`, all names
+prefixed `marketing_`. It carries ad-platform spend (Meta, Google Ads, TikTok
+auction, TikTok Shop GMV Max, Amazon Ads) by day, rolls it to the sales
+channel it pays for, and ties it back to the Direct Advertising accounts in the
+books.
+
+**Use these for ad spend, MER, nCAC and TACoS.** They are the source of truth
+for daily ad spend. Do not rebuild spend from the raw ad connector datasets,
+which the query connector does not allow.
+
+**Only populated for customers with the ads marts enabled.** The tables exist
+for every tenant and return zero rows otherwise. Probe with
+`SELECT COUNT(*), MAX(report_date)` on `marketing_ad_spend_campaign_day`, and
+`SELECT DISTINCT ad_platform`, before assuming a platform is connected. A
+platform that is connected but not running (for example Google Ads with no
+spend this year) has no rows of its own; see "Zero spend vs missing feed".
+
+### Tables
+
+| Table | Grain | Use for |
+|---|---|---|
+| `marketing_ad_spend_campaign_day` | day × ad platform × account × campaign × network × device | Spend by platform and campaign; platform-claimed purchases and revenue |
+| `marketing_spend_channel_day` | sales channel × day | Spend, net sales, MER, nCAC and TACoS by channel |
+| `marketing_spend_tieout_month` | ad platform × month (platform rows) and ledger account × class × month (ledger rows) | Platform spend next to the Direct Advertising lines in the books |
+| `marketing_offline_spend_month` | ledger account × class × month | Other Advertising, Other Marketing, Marketing Agency from the books |
+| `marketing_feed_health_day` | ad product × day | Which days or feeds look wrong |
+
+`ad_platform` and `ad_product` hold the same values:
+
+| Value | Platform |
+|---|---|
+| `meta` | Meta (Facebook and Instagram) ads |
+| `google_ads` | Google Ads |
+| `tiktok_ads` | TikTok Ads (auction) |
+| `tiktok_gmv_max` | TikTok Shop GMV Max |
+| `amazon_sp` | Amazon Sponsored Products |
+| `amazon_sd` | Amazon Sponsored Display |
+| `amazon_sb` | Amazon Sponsored Brands |
+
+Amazon spend is the sum of all three Amazon ad types. Filter
+`ad_platform IN ('amazon_sp', 'amazon_sd', 'amazon_sb')` or
+`sales_channel = 'Amazon'`; never use only Sponsored Products and Sponsored
+Display. A platform with no rows for a customer has no connection or no spend.
+
+The default `sales_channel` for each platform: `meta`, `google_ads` and
+`tiktok_ads` → `Shopify`; `tiktok_gmv_max` → `TikTokShop`; the three Amazon
+platforms → `Amazon`. This is the Drivepoint default, not a per-customer rule.
+
+### Table: `marketing_ad_spend_campaign_day`
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id` | STRING | Provenance |
+| `report_date` | DATE | Spend day (GMT) |
+| `ad_platform`, `ad_product` | STRING | See the platform table above |
+| `grain_level` | STRING | `campaign` (Meta, TikTok auction) \| `account_network_device` (Google) \| `advertiser` (GMV Max) \| `account` (Amazon) |
+| `ad_account_id`, `campaign_id`, `campaign_name` | STRING | NULL where the source has no such key (Google and Amazon have no campaign) |
+| `network`, `device` | STRING | Google only |
+| `sales_channel`, `pl_category` | STRING | Default channel for the platform; `pl_category` is `direct_advertising` |
+| `source_currency` | STRING | Currency the platform reported. NULL for TikTok (no currency field). |
+| `spend_source_currency` | FLOAT64 | Spend in the platform's own currency |
+| `spend` | FLOAT64 | **Spend in USD. Use this for totals.** NULL when the platform's currency is not USD (no rate is invented) and on a short missing-data gap. 0 on a no-spend day (see below). |
+| `fx_rate`, `fx_rate_date` | FLOAT64, DATE | 1.0 only for same-currency rows |
+| `fx_status` | STRING | `same_currency` \| `currency_assumed` (TikTok; spend treated as USD) \| `no_rate` (non-USD, spend NULL). NULL on days with no source row. |
+| `attribution_window` | STRING | The platform's own account setting, a label only |
+| `platform_conversions_by_window` | JSON | Purchase counts keyed by the window the platform sent (Meta: `1d_click`, `7d_click`, `28d_click`, `1d_view`; Amazon Sponsored Products: `purchases_30d`). Windows overlap; never add them. |
+| `platform_revenue_by_window` | JSON | Platform-claimed purchase value, same keys. **Platform-claimed, not net sales; never add it to `net_sales`.** NULL for Amazon (the source writes 0). |
+| `has_source_row` | BOOL | TRUE when the platform sent a row for the day |
+| `is_assumed_zero_spend` | BOOL | TRUE on a day with no source row that is read as $0 (see below) |
+| `first_spend_date` | DATE | First day this platform had spend above 0 |
+| `platform_metrics` | JSON | Curated extras such as impressions and clicks |
+
+Days with no source row appear as one placeholder row with the grain keys NULL,
+so a quiet day is visible instead of silently absent.
+
+### Table: `marketing_spend_channel_day`
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id` | STRING | Provenance |
+| `report_date` | DATE | Day (GMT) |
+| `sales_channel` | STRING | `Shopify` \| `Amazon` \| `TikTokShop` |
+| `reporting_currency` | STRING | Always `USD` |
+| `spend` | FLOAT64 | Ad spend that day for the channel, USD |
+| `net_sales` | FLOAT64 | USD orders only, plus returns on the day they were booked |
+| `new_customer_orders` | INT64 | First-time customers' orders |
+| `ncac` | FLOAT64 | `spend / new_customer_orders` |
+| `mer_spend_over_net_sales` | FLOAT64 | `spend / net_sales` (MER in this mart's convention) |
+| `revenue_over_spend` | FLOAT64 | `net_sales / spend` |
+| `tacos` | FLOAT64 | Same ratio as MER, populated for `Amazon` only |
+| `ads_complete` | BOOL | FALSE when a platform mapped to this channel is missing data for the day |
+| `currency_complete` | BOOL | FALSE when an order that day was not in USD and was left out of `net_sales` |
+| `excluded_currencies` | STRING | The currencies left out, for example `GBP` |
+
+To compute a ratio over a period, sum `spend` and `net_sales` first and divide
+once; never average the daily ratios.
+
+### Table: `marketing_spend_tieout_month`
+
+Two kinds of rows share the table. **Do not add them together.**
+
+- **Platform rows** (`ad_platform` set): one per ad platform per month, with
+  `platform_spend` (USD). The ledger columns are NULL.
+- **Ledger rows** (`ad_platform` NULL): one per Direct Advertising account,
+  class and month, with `gl_spend`. The platform columns are NULL.
+
+A ledger line is never assigned to an ad platform; Account Mapping does not
+say which platform a Direct Advertising account belongs to.
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id` | STRING | Provenance |
+| `report_month` | DATE | First day of the month |
+| `ad_platform` | STRING | Platform rows only |
+| `reporting_currency` | STRING | `USD` |
+| `platform_spend` | FLOAT64 | Platform rows only. 0 for a month where the platform sent no rows because it was paused or not running. |
+| `gl_account_name`, `gl_segment`, `gl_segment_field`, `drivepoint_category_name` | STRING | Ledger rows only. `gl_segment_field` is `class`; the channel is the text after `: ` in `drivepoint_category_name`. |
+| `gl_spend` | FLOAT64 | Ledger rows only |
+| `gap_amount`, `gap_pct` | FLOAT64 | Not populated yet (always NULL) |
+| `reason_code` | STRING | Platform rows: `unmapped_account` (no Direct Advertising accounts mapped) \| `missing_feed` (a short gap in the platform's feed that month) \| NULL |
+| `plan_id`, `plan_spend` | STRING, FLOAT64 | Not populated yet (always NULL) |
+
+### Table: `marketing_offline_spend_month`
+
+Ledger spend for the categories that make fully loaded marketing larger than
+Direct Advertising: `other_advertising`, `other_marketing`, `marketing_agency`.
+Direct Advertising stays on the tie-out, so do not add the two tables for the
+same category.
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id`, `report_month` | STRING, DATE | Provenance and first day of the month |
+| `gl_account_id`, `gl_account_name`, `gl_segment`, `gl_segment_field` | STRING | The ledger account and class (`gl_segment_field` is `class`) |
+| `sales_channel` | STRING | Channel named in the mapped category (text after `: `), NULL when the name has none |
+| `pl_category` | STRING | `other_advertising` \| `other_marketing` \| `marketing_agency` |
+| `drivepoint_category_name`, `reporting_currency`, `gl_raw_channel_tag` | STRING | Mapped name, `USD`, and the ledger system tag (for example Quickbooks) |
+| `spend` | FLOAT64 | Ledger spend, USD |
+
+### Table: `marketing_feed_health_day`
+
+Flags per ad platform and day for spotting broken or suspicious feeds. One row
+per `ad_product` per day from its first spend day.
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id`, `report_date`, `ad_product` | | Grain |
+| `has_source_row` | BOOL | The platform sent a row |
+| `spend` | FLOAT64 | The day's spend; 0 on a no-spend day, NULL on a missing day |
+| `source_currency` | STRING | |
+| `zero_run` | BOOL | 3+ days at $0 after recent positive spend |
+| `missing_row` | BOOL | A short gap with no row (not a long no-spend run) |
+| `missing_feed` | BOOL | Reserved for a synthetic month-level row where the books show Direct Advertising but a platform has no feed. Not populated today, because the tie-out does not assign ledger lines to platforms. |
+| `unconverted_currency` | BOOL | A non-USD source row with no rate |
+| `tieout_drift` | BOOL | Reserved for platform spend differing from the books by more than 10% with no reason code. Not populated today (the tie-out's `gap_pct` is NULL). |
+| `dollar_impact`, `fixer` | FLOAT64, STRING | Size of the issue; `pipeline` when the fix is a data pipeline repair |
+| `stale`, `last_extract` | BOOL, TIMESTAMP | Not implemented yet (always FALSE and NULL) |
+
+### Zero spend vs missing feed
+
+A paused platform sends no rows at all, which looks the same as a broken feed.
+The marts tell them apart by length:
+
+- A run of **7 or more consecutive days** with no rows from a platform (between
+  two source rows, or from the last source row up to today) is a pause, or a
+  platform that is connected but not running. Those days are **$0 of spend,
+  not missing data**: `is_assumed_zero_spend` is TRUE, `spend` is 0,
+  `ads_complete` stays TRUE, the month's `platform_spend` is 0, and there is
+  no `missing_feed` or `missing_row`.
+- A **shorter run** is more likely a sync gap. It stays missing: `spend` is
+  NULL, `ads_complete` is FALSE, and the month gets `reason_code =
+  'missing_feed'`.
+
+Report a long no-spend period as `$0` or "paused", not as missing data. If
+spend is 0 for a platform across a whole period, say the platform had no spend
+that period and name the dates.
+
+### Marketing footguns
+
+1. **`spend` is NULL for non-USD platforms.** `fx_status = 'no_rate'` rows keep
+   `spend_source_currency` but no USD `spend`. Say so rather than treating the
+   NULL as 0.
+2. **Platform revenue is not net sales.** `platform_revenue_by_window` is what
+   the platform claims, by attribution window. Use `net_sales` on
+   `marketing_spend_channel_day` for efficiency ratios.
+3. **Do not add platform rows and ledger rows** on the tie-out, and do not
+   assign a ledger amount to a platform.
+4. **A platform's spend and the books will differ.** A ledger account mapped
+   to Direct Advertising can include charges that are not advertising, and
+   reclassified accounts move amounts between categories. Report the gap with
+   both figures instead of forcing a match.
+5. **GMV Max `gross_revenue`** (in `platform_metrics`) is platform-claimed
+   revenue. Never add it to net sales.
+6. **Order currency.** `net_sales` on the channel mart counts USD orders only;
+   check `currency_complete` and `excluded_currencies` before quoting a ratio.
+
+### Marketing discovery patterns
+
+```sql
+-- Which platforms have rows, and through what date?
+SELECT ad_platform, MIN(report_date) AS first_day, MAX(report_date) AS last_day,
+       SUM(spend) AS spend
+FROM `{{env_prefix}}_dwh_mart.marketing_ad_spend_campaign_day`
+WHERE has_source_row
+GROUP BY 1
+ORDER BY 1
+```
+
+```sql
+-- Monthly spend by platform, with no-spend days kept as $0
+SELECT DATE_TRUNC(report_date, MONTH) AS report_month, ad_platform,
+       SUM(spend) AS spend,
+       LOGICAL_AND(has_source_row OR is_assumed_zero_spend) AS complete
+FROM `{{env_prefix}}_dwh_mart.marketing_ad_spend_campaign_day`
+WHERE report_date >= '2026-01-01'
+GROUP BY 1, 2
+ORDER BY 1, 2
+```
+
+```sql
+-- MER and nCAC by channel for a month (sum first, then divide)
+SELECT sales_channel,
+       SUM(spend) AS spend, SUM(net_sales) AS net_sales,
+       SAFE_DIVIDE(SUM(spend), SUM(net_sales)) AS mer,
+       SAFE_DIVIDE(SUM(spend), SUM(new_customer_orders)) AS ncac,
+       LOGICAL_AND(ads_complete) AS ads_complete
+FROM `{{env_prefix}}_dwh_mart.marketing_spend_channel_day`
+WHERE report_date BETWEEN '2026-10-01' AND '2026-10-31'
+GROUP BY 1
+ORDER BY 1
+```
+
+```sql
+-- Platform spend next to the Direct Advertising ledger, by month
+SELECT report_month, ad_platform, platform_spend, reason_code
+FROM `{{env_prefix}}_dwh_mart.marketing_spend_tieout_month`
+WHERE ad_platform IS NOT NULL
+ORDER BY report_month, ad_platform
+```
+
+```sql
+SELECT report_month, gl_account_name, gl_segment, drivepoint_category_name, gl_spend
+FROM `{{env_prefix}}_dwh_mart.marketing_spend_tieout_month`
+WHERE ad_platform IS NULL
+ORDER BY report_month, gl_account_name
 ```
