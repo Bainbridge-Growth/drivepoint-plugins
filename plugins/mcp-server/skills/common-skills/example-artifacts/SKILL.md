@@ -110,10 +110,13 @@ const firstMonthSales = pivoted[0] && channels.reduce((s, c) => s + pivoted[0][c
 const lastMonthSales = pivoted.at(-1) && channels.reduce((s, c) => s + pivoted.at(-1)[c], 0);
 const momChange = (lastMonthSales - firstMonthSales) / firstMonthSales;
 
+// Fallback for hosts that do not provide KpiCard. In Neo, DELETE this
+// definition and use the provided <KpiGrid>/<KpiCard> (never declare your
+// own): the provided card compacts long values ($7,454,191 -> $7.45M).
 const KpiCard = ({ label, value, sub }) => (
-  <div className="bg-white border border-[#ecebe9] rounded-lg shadow-sm p-4">
+  <div className="min-w-0 bg-white border border-[#ecebe9] rounded-lg shadow-sm p-4">
     <div className="text-xs text-[#716e6b] uppercase tracking-wide">{label}</div>
-    <div className="text-2xl font-semibold text-[#191815] mt-1 tabular-nums">{value}</div>
+    <div className="truncate text-2xl font-semibold text-[#191815] mt-1 tabular-nums" title={String(value)}>{value}</div>
     {sub && <div className="text-xs text-[#716e6b] mt-1">{sub}</div>}
   </div>
 );
@@ -165,6 +168,8 @@ export default function App() {
 **Patterns demonstrated:**
 - Customer-built compact via `CompactHeader` + `BuiltWithFooter`.
 - KPI card grid + line chart; series indexed with `DP_CHART_SERIES[i % …]`.
+- KPI values passed as full formatted strings; in Neo use the provided
+  `KpiGrid`/`KpiCard` (add `exact` to keep every digit), never a local card.
 - Currency derived from the data, never hardcoded.
 
 ---
