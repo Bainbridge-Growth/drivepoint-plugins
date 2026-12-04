@@ -133,8 +133,10 @@ Order- and return-grain ecommerce. Source of truth for order-level totals.
 | `discounts` | FLOAT64 | Stored as negative |
 | `returns` | FLOAT64 | Stored as negative |
 | `net_sales` | FLOAT64 | = `gross_sales + discounts + returns` |
-| `shipping`, `taxes` | FLOAT64 | |
-| `net_revenue` | FLOAT64 | = `net_sales + shipping + taxes` (NOT after-fees) |
+| `shipping` | FLOAT64 | Shipping income. Return rows hold the refunded shipping (negative) |
+| `taxes` | FLOAT64 | Merchant-collected sales tax/VAT, net of refunded tax on return rows. Not revenue. 0 for TikTok Shop |
+| `marketplace_facilitator_taxes` | FLOAT64 | Tax the marketplace collects and remits itself (Amazon withheld tax, all TikTok Shop tax). Not revenue; for tie-outs only. 0 on channels without it |
+| `net_revenue` | FLOAT64 | = `net_sales + shipping`. **Excludes tax** (NOT after-fees) |
 | `retail_delivery_fee`, `referral_fee`, `shipping_fee`, `affiliate_ads_commission`, `affiliate_commission`, `affiliate_partner_commission`, `commission_fees`, `fulfillment_fees`, `other_fees` | FLOAT64 | Selling expenses. NULL on channels where they don't apply (e.g. `commission_fees` is Amazon-only; `retail_delivery_fee` and `affiliate_*` are TikTok-only). NULL means "not applicable," not "missing data." Never blanket-`COALESCE(..., 0)` across channels. |
 | `total_fees` | FLOAT64 | Sum of the above |
 | `adjustments`, `settlement_amount` | FLOAT64 | TikTok-style settlement detail. For TikTok fees, shipping and settlement by month, prefer `ecommerce_tiktok_seller_center_tieout`: it is dated by statement and ties to Seller Center, while this table is dated by order and its `shipping_fee` is a net shipping credit, not a fee (see that table). |
@@ -460,7 +462,7 @@ suffixes where applicable (`.dtcOnline`, `.marketplace`, `.retail`,
 - `incomeStatement.discounts` — Discounts
 - `incomeStatement.returns` — Returns
 - `incomeStatement.netSales` — Net Sales
-- `incomeStatement.netRevenue` — Net Revenue (incl. shipping / taxes)
+- `incomeStatement.netRevenue` — Net Revenue (net sales plus shipping; excludes tax)
 - `incomeStatement.costOfGoodsSold` — COGS
 - `incomeStatement.grossProfit` — Gross Profit
 - `incomeStatement.contributionProfit` — Contribution Profit
