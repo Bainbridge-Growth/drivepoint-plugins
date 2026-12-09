@@ -17,6 +17,14 @@
     "list_import_definitions",
     "import_data",
     "get_import_status",
+    "get_import_definition",
+    "preview_import",
+    "save_import",
+    "delete_import",
+    "add_import_to_model",
+    "remove_import_from_model",
+    "list_import_runs",
+    "get_import_run",
     "list_company_plans",
     "get_plan",
     "get_valid_plan_tabs",
@@ -58,6 +66,7 @@
     "import_id",
     "preview_id",
     "save_as",
-    "create_artifact"
+    "create_artifact",
+    "run_id"
   ]
 }
