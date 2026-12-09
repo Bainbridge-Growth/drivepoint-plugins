@@ -4,7 +4,7 @@ The live catalog of stock reports in the Neo app. Use it when a question
 matches a gallery card, when the user asks what reports exist, and when you
 link them to a stock report. Read it before you build from a card.
 
-Source: Firestore collection `reportCatalog`, seed version **9**, 23 published
+Source: Firestore collection `reportCatalog`, seed version **13**, 43 published
 cards. The page is the Neo report gallery:
 
 `{{app_base_url}}/neo/<company_id>/reports/gallery`
@@ -33,7 +33,7 @@ gallery report is a structured definition (header, controls, blocks, queries).
 Do not save a React artifact as the report. `report-creation-guide` is only
 for a one-off artifact the user will not save.
 
-### Structured template (20 cards)
+### Structured template (40 cards)
 
 The card's `template` is already a saved-report definition. Build copies it
 into a live company report (change summary: "Report was created from the
@@ -112,24 +112,44 @@ Kind `structured` has a template. Kind `prompt-only` does not.
 
 | Name | Section | Kind | Covers | Intent |
 |---|---|---|---|---|
-| Balance Sheet | Finance | structured | Balance-sheet lines over closed months. Financial model. | "balance sheet", "assets and liabilities" |
-| Balance Sheet Variance | Finance | structured | Balance sheet actuals compared with a selected plan. | "balance sheet vs plan", "balance sheet variance" |
-| Cash and liquidity watch | Finance | structured | Monthly cash, working capital, and cash conversion. QuickBooks. | "cash", "liquidity", "working capital", "runway" |
-| Cash Flow Statement | Finance | structured | Operating, investing, and financing cash flow. | "cash flow", "cash flow statement" |
-| Key Metrics | Finance | structured | Headline financial and operating metrics. | "key metrics", "headline metrics", "kpi summary" |
-| Key Metrics Variance | Finance | structured | Key-metric actuals compared with a selected plan. | "kpi vs plan", "key metrics variance" |
+| Balance Sheet | Finance | structured | Monthly ending balances from `financials_balance_sheet` by Drivepoint category, with GL accounts and unmapped catch-all. | "balance sheet", "assets and liabilities" |
+| Balance Sheet Variance | Finance | structured | Balance sheet actuals compared with a selected plan. SmartModel. | "balance sheet vs plan", "balance sheet variance" |
+| Cash and liquidity watch | Finance | structured | Monthly cash, working capital, and cash conversion. SmartModel. | "cash", "liquidity", "working capital", "runway" |
+| Cash Flow Statement | Finance | structured | Operating, investing, and financing cash flow. SmartModel. | "cash flow", "cash flow statement" |
+| DTC Revenue Variance | Finance | structured | Direct-to-consumer revenue lines compared with a selected plan. SmartModel. | "dtc revenue variance", "dtc vs plan" |
+| Key Metrics | Finance | structured | Headline financial and operating metrics. SmartModel. | "key metrics", "headline metrics", "kpi summary" |
+| Key Metrics Variance | Finance | structured | Key-metric actuals compared with a selected plan. SmartModel. | "kpi vs plan", "key metrics variance" |
 | Margins | Finance | structured | Stored margin percentages from the model. Do not recompute them. | "margins", "gross margin", "contribution margin" |
-| Monthly plan variance | Finance | structured | Actual vs plan for revenue, profit, operating expenses, EBITDA, and cash. QuickBooks. | "plan variance", "actual vs plan", "budget vs actual" |
-| Profit and Loss Statement | Finance | structured | Closed-month profit and loss from SmartModel actuals. | "p&l", "pnl", "income statement", "profit and loss" |
-| Profit and Loss Variance | Finance | structured | Profit and loss actuals compared with a selected plan. | "p&l variance", "profit variance vs plan" |
+| Monthly plan variance | Finance | structured | Actual vs plan for revenue, profit, operating expenses, EBITDA, and cash. SmartModel. | "plan variance", "actual vs plan", "budget vs actual" |
+| Profit and Loss Statement | Finance | structured | Closed-month income statement from `financials_income_statement` by Drivepoint category, with channel children, nested GL accounts, and unmapped catch-all. | "p&l", "pnl", "income statement", "profit and loss" |
+| Profit and Loss Variance | Finance | structured | Profit and loss actuals compared with a selected plan. SmartModel. | "p&l variance", "profit variance vs plan" |
 | Demand forecast review | Planning | prompt-only | Forecast error and bias versus actuals, seasonality, and promotions, by SKU and channel. Shopify, Amazon. | "forecast accuracy", "forecast bias", "demand forecast" |
 | Inventory health | Planning | prompt-only | On-hand, on-order, weeks of supply, stockout, and excess by SKU, channel, and node. Cin7, Amazon, Shopify. | "inventory health", "weeks of supply", "stockout", "excess inventory" |
+| Amazon AOV Breakdown | Sales | structured | Amazon average order value and each sales, fee, and revenue line per order. Amazon. | "amazon aov", "amazon order value" |
+| Amazon Customer Retention | Sales | structured | Monthly Amazon new-customer cohort retention rate. Amazon. | "amazon customer retention", "amazon cohort retention" |
+| Amazon N-Day LTV | Sales | structured | Amazon 30/60/90/180/360-day cohort LTV, contribution profit, and CAC payback. Amazon. | "amazon ltv", "amazon n-day ltv" |
+| Amazon Order Retention | Sales | structured | Monthly Amazon new-customer cohort order retention. Amazon. | "amazon order retention" |
+| Amazon Product Sales Mix | Sales | structured | Amazon sales and share of net sales by SKU, ASIN, or product title. Amazon. | "amazon product mix", "amazon sku sales" |
+| Amazon Sales | Sales | structured | Amazon orders, sales, and fees by period, split by first-time and returning customers. Amazon. | "amazon sales", "amazon orders" |
+| DTC AOV Breakdown | Sales | structured | Direct-to-consumer order value broken into units, sales, discounts, returns, shipping, and taxes per order. Shopify. | "dtc aov", "shopify aov breakdown" |
+| DTC Customer Retention | Sales | structured | Monthly DTC new-customer cohort retention rate. Shopify. | "dtc customer retention", "shopify cohort retention" |
+| DTC N-Day LTV | Sales | structured | DTC 30/60/90/180/360-day cohort LTV, contribution profit, and CAC payback. Shopify. | "dtc ltv", "shopify n-day ltv" |
+| DTC Order Retention | Sales | structured | Monthly DTC new-customer cohort order retention. Shopify. | "dtc order retention" |
+| DTC Product Sales Mix | Sales | structured | Direct-to-consumer sales split across products, categories, or SKUs. Shopify. | "dtc product mix", "shopify sku sales" |
+| DTC Sales | Sales | structured | Direct-to-consumer orders, units, sales, discounts, returns, shipping, and net revenue by period. Shopify. | "dtc sales", "shopify sales" |
 | Retail account performance | Sales | structured | Sell-through, promotional sales, and retailer inventory by account and week. Muffin. | "retail account", "sell-through by retailer", "retailer inventory" |
+| TikTok Shop AOV Breakdown | Sales | structured | TikTok Shop sales and fees per order over time. TikTok Shop. | "tiktok shop aov", "tiktok order value" |
+| TikTok Shop Customer Retention | Sales | structured | Monthly TikTok Shop new-customer cohort retention rate. TikTok Shop. | "tiktok customer retention", "tiktok cohort retention" |
+| TikTok Shop N-Day LTV | Sales | structured | TikTok Shop 30/60/90/180/360-day cohort LTV, contribution profit, and CAC payback. TikTok Shop. | "tiktok ltv", "tiktok n-day ltv" |
+| TikTok Shop Order Retention | Sales | structured | Monthly TikTok Shop new-customer cohort order retention. TikTok Shop. | "tiktok order retention" |
+| TikTok Shop Product Sales Mix | Sales | structured | TikTok Shop SKUs or products making up sales, with share and trend. TikTok Shop. | "tiktok product mix", "tiktok sku sales" |
+| TikTok Shop Sales | Sales | structured | TikTok Shop orders, sales, and fees over time, split by first-time and returning customers. TikTok Shop. | "tiktok shop sales", "tiktok orders" |
 | Wholesale Variance | Sales | structured | Wholesale results compared with a selected plan. Model and wholesale activity. | "wholesale vs plan", "wholesale variance" |
 | DTC Marketing and CAC | Marketing | structured | Direct-to-consumer marketing cost and cost to acquire. Financial model. | "cac", "customer acquisition cost", "dtc marketing" |
 | Marketing efficiency | Marketing | structured | Ad spend, net sales, CAC, MER, and revenue per spend dollar by channel. Meta, Shopify, Amazon. | "mer", "marketing efficiency", "roas", "ad spend" |
 | Inventory Balances Trends | Operations | structured | How inventory balances move over time in the financial model. | "inventory balance trend", "inventory over time" |
 | Landed cost monitor | Operations | prompt-only | Landed cost versus standard, and the margin impact, by SKU. NetSuite. | "landed cost", "standard cost", "duties", "freight cost" |
+| Shopify Onboarding Check | Operations | structured | Shopify orders by segment, sales channel, and order tags to verify data mapping. Shopify. | "shopify onboarding check", "shopify mapping check" |
 | Average Order Value Trends | Cross-functional | structured | How direct-to-consumer average order value moves over time. | "aov", "average order value" |
 | Cash Conversion Cycle Trends | Cross-functional | structured | Days inventory, sales, and payables outstanding, and the cash conversion cycle. | "cash conversion cycle", "dio", "dso", "dpo" |
 | Financial Margins Trends | Cross-functional | structured | How margins move over time. | "margin trend", "margins over time" |
@@ -167,17 +187,19 @@ you to build that card and no template was copied.
 4. Skip a card whose required source is absent. Retail account performance
    needs Muffin. Marketing efficiency needs ad and storefront data. Inventory
    health needs inventory data (Cin7, Amazon, or Shopify). Landed cost needs
-   NetSuite. Finance statement cards need the SmartModel. If the mart has no
-   rows for that source, do not offer the card.
+   NetSuite. Profit and Loss Statement and Balance Sheet read the general
+   ledger financials marts (`financials_income_statement` and
+   `financials_balance_sheet`); Cash Flow Statement and plan-variance cards
+   need the SmartModel. If the mart has no rows for that source, do not offer
+   the card.
 5. **Inventory health** (operational, prompt-only) and **Inventory Balances
    Trends** (model balances, structured) are different reports. Do not
    substitute one for the other.
 6. These are not gallery cards. Answer the question without a gallery link:
-   cohort and LTV, peer benchmarks, a TikTok-only or Amazon-only sales
-   bundle, Cin7 purchase orders, and a single combined "financial statements"
-   or "business trends" bundle. Point a financial-statement question at the
-   one matching card (Profit and Loss Statement, Balance Sheet, or Cash Flow
-   Statement).
+   peer benchmarks, Cin7 purchase orders, and a single combined "financial
+   statements" or "business trends" bundle. Point a financial-statement
+   question at the one matching card (Profit and Loss Statement, Balance
+   Sheet, or Cash Flow Statement).
 
 After answering, when one card is a clean match, add one line:
 
