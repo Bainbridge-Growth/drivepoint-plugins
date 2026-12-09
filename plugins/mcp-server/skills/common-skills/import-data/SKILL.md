@@ -10,13 +10,17 @@ share, or audit an import, or names one of the stock imports (e.g. "DTC
 Retention", "Shopify raw pivot", "Amazon monthly", "Wholesale DC",
 "TikTok retention").
 
-Two kinds of import exist. The listing marks each with `origin`:
+Two kinds of import exist:
 
 - `system` — shipped by Drivepoint. Read-only. To change one, fork it.
 - `company` — authored by this company with `save_import`. Plain
   `SELECT` SQL, one destination tab. A saved import is a standard
   Drivepoint import: it shows up in the Excel add-in's import list as
-  soon as it is saved, and `import_data` runs it like any other.
+  soon as it is saved, and `import_data` runs it like any other. Note:
+  `get_import_definition` marks saved custom imports with
+  `origin: "company"`, while `list_import_definitions` lists them with
+  `sourceId: "custom"` (and `origin: "system"` alongside other standard
+  definitions).
 
 A model (plan) keeps its own list of imports. **Update model** runs every
 required import in that list, in order, with the inputs saved for that
@@ -25,8 +29,10 @@ model.
 The import tools:
 
 - `list_import_definitions` — read-only. Every import available to the
-  company. Pass `plan_id` to also get that model's list (`model.entries`)
-  with a status per import.
+  company. Pass `plan_id` to also get `model` (including `model.entries`
+  with a status per import) when model features are enabled; `model` is
+  omitted when the feature flag is off, and `model.entries` may be empty
+  if no imports have been added to or inferred for that plan yet.
 - `import_data` — runs one import (pass `definition_id`) or Update model
   (omit it). Runs in the background on the server.
 - `get_import_status` — checks on a running import by `import_id`.
@@ -157,34 +163,46 @@ find yourself about to do one, stop and re-read this section.
 
 ---
 
----
-
 ## Update model (refresh everything in a model)
 
 When the user says "update the model", "refresh all imports", or "push
 everything into the model":
 
 1. `list_company_plans` for the `plan_id`.
-2. `list_import_definitions({company_id, plan_id})`. Read `model.entries`.
-   Each has a `status`:
-   - `current` — nothing to do.
-   - `stale` — the import changed or a source table has newer data
-     (`reasons` says which).
-   - `failed` / `blocked` — the last run did not finish. `blocked` means
-     the runner lacks access to a source table.
-   - `never_run` — added but not run yet.
-   - `unavailable` — removed, or not available to this user.
+2. `list_import_definitions({company_id, plan_id})`. Check whether `model`
+   is present in the response and whether `model.entries` has items:
+   - If `model` is absent, model-scoped views and Update model are not
+     enabled for this user or company. Tell the user and offer to run
+     individual imports with `definition_id` from `definitions` instead.
+   - If `model.entries` is empty (or has no `required: true` entries),
+     this model has no saved or inferred imports to update yet. Do not
+     call `import_data` without `definition_id`; tell the user and offer
+     to add imports with `add_import_to_model` (list the catalog with
+     `scope: "all"` first) or run a single import with `definition_id`.
+   - When `model.entries` has entries, each has a `status`:
+     - `current` — nothing to do.
+     - `stale` — the import changed or a source table has newer data
+       (`reasons` says which).
+     - `failed` / `blocked` — the last run did not finish. `blocked` means
+       the runner lacks access to a source table.
+     - `never_run` — added but not run yet.
+     - `unavailable` — removed, or not available to this user.
 3. Tell the user what will run and which entries need attention.
 4. `import_data({company_id, plan_id})` with no `definition_id`.
 
 Update model runs only entries with `required: true`, in `order`, with each
 entry's saved inputs (`field_values` is ignored). One import failing or
-being blocked never stops the rest. The result is `success`, `partial`
-(some imports updated, others blocked or failed), or `failed`, with a
-`results` list showing what happened to each import and a `batch_id`.
-Report every blocked or failed import with its reason; do not describe a
-`partial` result as success. Polling works as for a single import: use
-`get_import_status`, never call `import_data` again.
+being blocked never stops the rest. When it finishes with at least one
+updated import, the structured result has `status: "success"` or
+`"partial"` (some imports updated, others blocked or failed), a `results`
+list showing what happened to each import, `summary`, and a `batch_id`.
+While still in progress it returns `status: "running"` with `import_id`
+(and any `results` completed so far, without `batch_id`). If every import
+fails or the job is interrupted, the tool returns an error (`isError: true`)
+with the failure message and per-sheet summary lines rather than structured
+JSON. Report every blocked or failed import with its reason; do not
+describe a `partial` result as success. Polling works as for a single
+import: use `get_import_status`, never call `import_data` again.
 
 An import saved with `save_import` was checked against the data access of
 the person who saved it, and it then runs the same way for anyone in the
@@ -202,9 +220,13 @@ fork a system import. A company import is one `SELECT` that fills one tab.
    `scope: "all"`. If one already serves the purpose, offer to update it
    instead of creating a duplicate.
 2. **Read the starting point.** For a change, `get_import_definition`
-   (SQL, params, columns, revision). For a system import it returns
-   `default_sql`: that import's query rendered with its default inputs.
-   Fork from that, not from the JavaScript `query_template`.
+   (for company imports: `sql`, `params`, `columns`, `version`, and
+   `history`). For a system import it returns `inputs` and, when the
+   server can render the template with default inputs, `default_sql` (as
+   well as `query_template` when present). Fork from `default_sql` when
+   it is present, not from the JavaScript `query_template`; if
+   `default_sql` is absent, inspect `query_template` or the warehouse
+   schema directly.
 3. **Explore the data.** `get_schema` and `run_query` to find the tables,
    columns, and a few sample rows. Only tables the user can access are
    visible; that is also what they can import.
@@ -258,8 +280,10 @@ saved import in the add-in and can run it. There are no per-import grants.
 Every run is logged, including failed and blocked ones.
 
 - `list_import_runs({company_id, plan_id, import_id?, batch_id?})` — who
-  ran what, with which revision, when, the outcome, and the row count.
-  Use `batch_id` (from an Update model result) for one update.
+  ran what, when, the outcome, the revision (may be `null`), and
+  `row_count` (present when rows were written; absent on failed/blocked
+  runs). Use `batch_id` (from a completed Update model result) for one
+  update.
 - `get_import_run({company_id, plan_id, run_id})` — the SQL that ran, the
   inputs, the source tables and when each was last modified, what changed
   since the previous run of that import (revision, SQL, inputs, source
