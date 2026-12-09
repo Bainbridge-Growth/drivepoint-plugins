@@ -13,14 +13,22 @@ resolution / master-data-reconciliation_ workflow — the vocabulary
 varies, the job is the same: one canonical product per physical unit,
 every channel row tied back to it.
 
-The MCP server exposes exactly three product-mapping tools:
+The MCP server exposes seven product-mapping tools. The first three are
+the single-pass workflow; the last four are the draft workflow for a
+roster that spans more than one page (see "Large rosters — map on the
+server, then review once").
 
 - `read_product_mapping_source` — read-only; returns the cross-channel
   product roster (one row per `channel/stores/sku/title`) from the
-  customer's BigQuery warehouse. Each record also carries an
-  `existing` field: the last saved decision for that sourceKey (or
-  `null` on first-run). The response's `existingMappingCount` tells
-  you whether this is a re-run.
+  customer's BigQuery warehouse, **one page at a time** (a fixed 200
+  rows per page, sorted by `sourceKey`). Each record also carries an `existing`
+  field (the last saved decision for that sourceKey, or `null` on
+  first-run) and a `draft` field (the decision already in the
+  unpublished draft, or `null`). The response's `existingMappingCount`
+  tells you whether this is a re-run; `totalRecordCount`,
+  `remainingRecordCount`, `hasMore`, and `nextCursor` tell you how much
+  of the roster is left; `draftedRecordCount` tells you how much of it
+  an earlier draft already covers.
 - `save_product_mappings` — **DELTA-MERGES** your changes
   into the company's Firestore mapping document. Firestore stores
   **decisions only** (`confirmed` + `rejected`); `unmapped` is
@@ -33,6 +41,28 @@ The MCP server exposes exactly three product-mapping tools:
 - `publish_product_mappings` — reads the confirmed
   decisions out of Firestore and **fully OVERWRITES** the mapped-
   products catalog table in BigQuery.
+- `map_product_roster` — maps the **whole roster** on the server in
+  one call: it splits the rows into chunks, maps every chunk in
+  parallel with these same rules, writes the results to the
+  unpublished draft, then merges duplicate canonical products and
+  aligns their attributes. By default it maps only rows with no saved
+  mapping and keeps rows already in the draft. `include_mapped: true`
+  re-maps saved rows too (only when the user explicitly asks to
+  update existing mappings); `reset: true` discards the draft first.
+- `save_product_mapping_draft` — same inputs and CSV rules as
+  `save_product_mappings`, but stages the decisions in an unpublished
+  draft. Nothing in the draft is saved or live, so it needs no
+  customer approval. A later draft for the same sourceKey replaces the
+  earlier one. `reset: true` discards an earlier draft first.
+- `review_product_mapping_draft` — read-only summary of the draft:
+  totals, a family/category rollup, attribute **conflicts** (rows
+  sharing a `drivepointMappedId` whose name, SKU, family, category,
+  format, or size differ), and a page of canonical products with row
+  counts and channels.
+- `publish_product_mapping_draft` — after the customer's
+  `Approve & publish`: applies the whole draft to the saved decisions,
+  clears the draft, and overwrites the BigQuery catalog like
+  `publish_product_mappings`.
 
 Four read-only data-catalog tools are used **only** in the discovery
 phase that opens every session (see "Discover before you map"):
@@ -40,7 +70,7 @@ phase that opens every session (see "Discover before you map"):
 tell you which data sources are actually connected and which of them
 carry product information. Once the user has chosen what to map,
 they are off-limits: the mapping decisions themselves are made
-against the roster in your context, never by re-querying it. The
+against the roster page in your context, never by re-querying it. The
 source table `product_mapping_source` is pre-unioned across channels
 by dbt, and the three tools above already query it.
 
@@ -69,12 +99,20 @@ menu, and if a new kind of connection shows up, it is.
 
 1. Resolve the company (`get_drivepoint_user` if you don't already
    have the `company_id`).
-2. Call `read_product_mapping_source` **once**. This is the same
-   single roster read the workflow below uses — do not call it again
-   later. From the roster, note the distinct `channel` / `stores`
-   pairs and their row counts: these are the sources the mapping
-   pipeline already sees, so decisions on them can be saved and
-   published today.
+2. Call `read_product_mapping_source` **once, without a cursor**.
+   This is the first page of the roster read the workflow below
+   uses — keep it; step 1 of the workflow starts from this page
+   rather than re-reading it. Note `totalRecordCount` and the distinct
+   `channel` / `stores` pairs on the page: these are the sources the
+   mapping pipeline already sees, so decisions on them can be saved
+   and published today. When `hasMore` is true the first page does
+   not show every channel or the per-channel counts. Get them with
+   one `run_query` aggregate on the roster table named in
+   `sourceTable`: per `channel, stores`, the row count. If that table is not
+   queryable for this company, show the channels the first page
+   shows, put `totalRecordCount` under the table, and say the
+   per-channel counts were not available. Never page through the
+   whole roster just to build the discovery table.
 3. Call `list_datasets` **once**. Raw connector landing datasets
    follow a `<source>Raw…` naming convention (for example
    `shopifyRawRecent11`, `amazonSPRawRecent1`, `quickbooksRaw1`, a
@@ -218,6 +256,12 @@ _"Which of these do you want to map / organize in this session? Reply
 with the sources (or `all`), and tell me if you also want the
 review-only sources included."_
 
+When the first read said `hasMore: true`, also say that the roster is
+mapped on the server in one run covering every unmapped product, that
+products already mapped are left as they are unless they ask to update
+them, and that you will then show one review for a single
+`Approve & publish`.
+
 Rules for this gate:
 
 - **Do NOT start normalizing, grouping, or deriving ids before the
@@ -236,7 +280,9 @@ Rules for this gate:
   every key in `newSinceLastReviewKeys`, this is a deliberately
   partial batch — omit `acknowledge_human_review` and
   `reviewed_source_keys` at publish time (see step 11) and tell the
-  user the remaining products stay New.
+  user the remaining products stay New. A drafted roster (more than
+  one page) never acknowledges the review: `publish_product_mapping_draft`
+  leaves products New.
 - **For review-only sources the user included:** run one capped
   `run_query` (aggregate to distinct SKU / name / GTIN / kit flag /
   case-pack field, at most a few hundred rows, never raw shipments
@@ -269,9 +315,10 @@ flavor/variant + sizeVariant`. You never look up "what id did I use
    already uses somewhere in their own data. Prefer **null** over a
    plausible-sounding guess. You are picking a representative, not
    writing marketing copy.
-3. **The roster is your context, not a database.** One
-   `read_product_mapping_source` call puts the entire cross-channel
-   roster into your working memory. You do the mapping by reading it
+3. **The roster page is your context, not a database.** Each
+   `read_product_mapping_source` call puts one page of the
+   cross-channel roster into your working memory — the whole roster
+   when it fits on one page. You do the mapping by reading it
    inline — grouping, comparing, and deciding in your head. **Do NOT
    spawn scripts to re-analyze the roster.** Concretely, do not run
    `code_execution` (or any shell/python tool) to "inspect the
@@ -328,6 +375,105 @@ everything. There's just no prior state to preserve yet.
 
 ---
 
+## Large rosters — map on the server, then review once
+
+`read_product_mapping_source` is paginated. A roster that fits on one
+page (`hasMore: false` on the first read, no cursor passed) uses the
+single-pass workflow below unchanged: one artifact, one
+`Approve & publish`, `save_product_mappings`, `publish_product_mappings`.
+
+When `hasMore` is true, the roster is too large to map in the chat — a
+14,000-row roster is millions of tokens — so the server maps it and
+you review it **once**. Never page through the roster, never draft
+pages yourself, and never call `save_product_mappings` or
+`publish_product_mappings` in this flow.
+
+1. **Map.** Call `map_product_roster` once, with no arguments unless
+   the user explicitly asked to update existing mappings
+   (`include_mapped: true`) or to start over (`reset: true`). It maps
+   every unmapped row in the roster, across all of its channels, and
+   writes the results to the draft. Tell the user in one short line
+   that the run started; it can take a few minutes.
+2. **Failures.** If the result reports failed rows, call
+   `map_product_roster` again once with no arguments: it maps only the
+   rows not yet in the draft. If rows still fail, tell the user how
+   many and continue with the review.
+3. **Fix individual rows.** When the user asks to change specific
+   products, re-draft just those sourceKeys with
+   `save_product_mapping_draft`. Never use it to draft whole pages.
+4. **Review the draft.** After the run, call
+   `review_product_mapping_draft`. If it reports conflicts, re-draft
+   the listed sourceKeys with `save_product_mapping_draft` so every
+   row of a canonical carries identical attributes, then review again.
+   Repeat until `conflictCount` is 0.
+5. **One approval.** Render the review artifact from the draft review
+   (see "Presenting a drafted roster"), end your turn, and ask for
+   `Approve & publish`. The approval gate below applies exactly as
+   written.
+6. **Publish.** After explicit approval, call
+   `publish_product_mapping_draft` once. If it reports that the draft
+   was applied but BigQuery failed, retry with `publish_product_mappings`;
+   never re-draft.
+
+Rules for this flow:
+
+- **Resuming in a new session.** When the first read reports
+  `draftedRecordCount > 0`, an earlier draft exists: tell the user.
+  `map_product_roster` keeps it and maps only the rest. Only if they
+  ask to start over, pass `reset: true`.
+- **Stopping early.** An unfinished draft is not saved and not live.
+  To put part of it live, the user must still review it and approve
+  `Approve & publish`; `publish_product_mapping_draft` publishes
+  everything drafted so far.
+
+### Presenting a drafted roster
+
+Run step 4 first: the artifact never replaces the conflict check.
+
+**In Neo** (`create_artifact` accepts `data_ref`): call `create_artifact`
+with `data_ref: "product_mapping_draft"` and **no `data`**. Neo loads
+the whole draft into `props.data` each time the artifact opens, so you
+write only the component and never type rows into it:
+
+- Shape: `{state, updatedAt, counts, rows, bom}`. `state` is `draft`,
+  `published` (after publish the artifact shows the live mappings), or
+  `empty`. `counts` has rows, confirmed, rejected, unmapped,
+  canonicals, kits. Each row has sourceKey, channel, stores, sku,
+  title, status, drivepointMappedId, drivepointMappedProductName,
+  drivepointMappedSku, productFamily, productCategory, productFormat,
+  sizeVariant, unitsSold, lastSoldAt. Each `bom` line has
+  parentSourceKey, kitType, componentDrivepointMappedId,
+  componentMappedName, componentMappedSku, componentQty.
+- `props.data` is null until it loads: render a short loading line.
+- Compute the totals, the family/category rollup, and the canonical
+  groups (confirmed rows grouped by `drivepointMappedId`) from `rows`
+  inside the component.
+- The per-row table must page (100 rows per page) with a search box
+  and channel and status filters. Never render every row at once.
+- To change the component, call `update_artifact` without `data` so
+  the reference stays.
+
+**Elsewhere** (no `data_ref`, e.g. Claude), build the artifact from
+`review_product_mapping_draft`, not from the roster pages:
+
+1. **Totals** — drafted rows, confirmed, rejected, demoted, kits,
+   canonical products, and rows in scope that were not drafted.
+2. **Rollup** — the `rollup` table: family, category, canonical
+   count, row count.
+3. **Canonical products** — the first page of `canonicals`: id, name,
+   SKU, family, category, format, size, row count, channels. Say how
+   many more there are; page with `nextCursor` only when the user asks.
+4. **Coverage summary** — per channel the user chose, as in the
+   single-pass artifact, using the D1 counts and the counts
+   `map_product_roster` returned.
+
+Outside Neo there is no per-row table: a drafted roster is too large
+to type into one. If the user wants to check specific products, answer from
+`review_product_mapping_draft` pages or a fresh read of the relevant
+roster page.
+
+---
+
 ## The one workflow
 
 Follow these steps in order. Never skip a step, never reorder them.
@@ -335,11 +481,14 @@ Steps 1–11 begin only after the user has answered the discovery
 question in "Discover before you map" (D3) — the chosen sources are
 the scope for everything below.
 
-1. **Read ONCE, then reason inline — no follow-up scripts.** The
-   single `read_product_mapping_source` call already happened in
-   discovery step D1 — the entire roster is in your context. Do NOT
-   call it again, and do NOT split a read by channel, by key type, or
-   by SKU presence. One read, one roster in context. Each record
+1. **Read the page, then reason inline — no follow-up scripts.** The
+   first `read_product_mapping_source` call already happened in
+   discovery step D1 — that page is in your context. When it said
+   `hasMore: false`, that is the entire roster: do NOT call the tool
+   again. When it said `hasMore: true`, stop here and follow "Large
+   rosters — map on the server, then review once" instead of these
+   steps: `map_product_roster` maps the roster, not you. Never split a
+   read by channel, by key type, or by SKU presence. Each record
    carries an `existing` field with the last saved decision — check
    `existingMappingCount` to see if this is a re-run. Work only the
    rows whose `channel` / `stores` the user chose. **Once the roster
@@ -390,7 +539,7 @@ the scope for everything below.
    On re-runs, call out what CHANGED since the last mapping (new
    rows, drift, corrections) — that's the useful review, not the
    unchanged baseline.
-9. **STOP. Wait for the single customer approval: `Approve & publish`.**
+9. **STOP. Wait for the single customer approval: `Approve & publish`**.
    See the "Approval gate" block below — this is a hard stop, not a
    soft one. Do not ask the customer to separately save, publish, or
    acknowledge the review.
@@ -408,7 +557,8 @@ the scope for everything below.
     small — only the rows whose decisions changed. Do not pass
     `acknowledge_human_review`; publishing must succeed before the
     review is complete.
-11. **Call `publish_product_mappings` ONCE.** **Overwrites
+11. **Call `publish_product_mappings` ONCE**, right after the save.
+    **Overwrites
     the BigQuery catalog table.** If the artifact covered every key in
     `newSinceLastReviewKeys`, pass `acknowledge_human_review: true` so
     the successful publish also completes the review, and pass
@@ -471,6 +621,12 @@ Between step 8 (render the artifact) and step 10 (call save) there is
 a **hard stop**. The user reviews the artifact and explicitly chooses
 the single customer-facing completion action, **Approve & publish**.
 You do not save until they do.
+
+For a drafted roster the gate sits between the draft review artifact
+and `publish_product_mapping_draft`. Drafting pages is not saving and
+needs no approval; publishing the draft does. Everything below applies
+to `publish_product_mapping_draft` exactly as it does to
+`save_product_mappings`.
 
 - After rendering the artifact, your next message ends with a short
   prompt: _"Review the map above. Reply `Approve & publish` to apply
@@ -997,12 +1153,17 @@ above; save is step 10, and only after explicit approval.
   discovery tools (plus the one capped aggregate for a review-only
   source the user opted into). Once mapping starts, the roster in
   your context is the only data you reason over.
-- **Never split the read.** One `read_product_mapping_source` call
-  per session — it happens in discovery step D1. Do not call it
-  again per channel, per SKU prefix, or per anything else. If the
-  roster is too large to reason about in one context, the discovery
-  question already asked the user which sources to focus on; narrow
-  further with them rather than issuing multiple reads.
+- **Never split the read yourself.** The first
+  `read_product_mapping_source` call happens in discovery step D1.
+  For a roster with `hasMore: true` there are no other reads:
+  `map_product_roster` reads the whole roster itself. Do not call it
+  per channel, per SKU prefix, or per anything else, and do not
+  re-read a page you already have.
+- **Never mix the two workflows.** A roster with `hasMore: true` is
+  mapped with `map_product_roster` and published with
+  `publish_product_mapping_draft`. Never call `save_product_mappings`
+  or `publish_product_mappings` for it, except the documented retry
+  of `publish_product_mappings` after a failed BigQuery step.
 - **Never try to re-materialize the roster as a file.** Your script
   environment cannot access the tool response — the roster only
   exists in your context. Do not spend turns hand-typing 500+ rows

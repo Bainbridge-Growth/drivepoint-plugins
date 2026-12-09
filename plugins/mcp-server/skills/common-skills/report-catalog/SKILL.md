@@ -49,9 +49,25 @@ In that thread the report is already built:
 4. Show the change and wait. After the user agrees, call `save_report` with
    that report id.
 
-If the user asks for one of these cards outside a gallery thread, send them
-to the gallery and have them press Build. That copies the template. Do not
-re-author the layout in chat.
+Inside Neo (a gallery thread or Drivepoint chat), if the user asks for one of
+these cards without having pressed Build, send them to the gallery and have
+them press Build. That copies the template. Do not re-author the layout in
+chat.
+
+Outside Neo (Claude on claude.ai, Claude Desktop, or any other MCP client),
+the user cannot press Build from the conversation, and a link alone shows them
+nothing. Preview the template instead:
+
+1. Load `saved-reports-guide`. Build the definition from the card's intent
+   with the same layout and conventions as the gallery template, and
+   `preview_report` its queries against this customer's data.
+2. Render the previewed definition as one artifact in the chat, following the
+   `saved-reports-guide` artifact guidance, so the user sees the report while
+   they refine it.
+3. Do not send the gallery link yet. After the user asks to save and
+   `save_report` succeeds, offer the gallery link as an add-on, for example
+   "The stock template is also in the report gallery: [Card name](...)".
+   The saved report's own link comes from the save result.
 
 ### Prompt-only card (3 cards)
 

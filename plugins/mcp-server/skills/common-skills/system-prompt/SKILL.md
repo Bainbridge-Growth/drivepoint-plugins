@@ -34,7 +34,7 @@ rules below are a summary.
    - `saved-reports-guide` — before authoring or editing a report that will live
      in the app. That includes a prompt-only gallery card, a from-scratch brief,
      and any edit to a structured gallery copy. Load it before `preview_report`
-     or `save_report`.
+     or `save_report`. Its report conventions are the default for every report.
    - `report-creation-guide` — only for a one-off in-chat artifact the user will
      not save. A gallery report is a saved definition, not this guide.
    - `artifact-style-guide` and `example-artifacts` — before producing any visual

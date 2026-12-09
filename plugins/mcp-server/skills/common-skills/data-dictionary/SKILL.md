@@ -15,6 +15,7 @@ Dataset: `{{env_prefix}}_dwh_mart` (in the customer's GCP project).
 |---|---|---|---|
 | `ecommerce_transactions_order_level` | 1 row per (order, transaction_type) | table | Order-level totals, channel comparisons, geo, fees |
 | `ecommerce_transactions_line_item_level` | 1 row per (line_item, transaction_type) | table | SKU / product / category analysis |
+| `ecommerce_tiktok_seller_center_tieout` | 1 row per (company, channel, store, currency, date basis, month) | table | **TikTok Shop only.** Gross sales → net sales → fees by type → settlement by month, in the layout of Seller Center's Financial Summary. Use it for TikTok fees, payouts and any figure that must tie to Seller Center. Empty for customers without TikTok Shop v2. |
 | `smartmodel` | 1 row per (company, plan, tab, month, metric) | view | Forecasts, multi-plan comparisons, full model |
 | `smartmodel_actuals` | 1 row per (company, month, metric) | view | Default for "how did we actually do" |
 | `smartmodel_actuals_vs_forecast` | 1 row per (company, forecast plan, month, metric) | table | Budget vs. actual, variance, forecast accuracy. **Row-multiplied by # of forecast plans — always filter by `plan_id` first or queries fan out.** |
@@ -28,7 +29,9 @@ Dataset: `{{env_prefix}}_dwh_mart` (in the customer's GCP project).
 | `financials_chart_of_accounts` | 1 row per (company, account) | table | Account dimension table. No period dimension. Hierarchy, class, type, sub-type. |
 | `financials_mapping_coverage` | 1 row per (company, financial_statement) | table | Mapping audit. Account-count and value-weighted coverage rates. |
 | `financials_invoices` | 1 row per invoice | table | QuickBooks AR invoice headers with aging. **QB customers only.** |
-| `financials_invoice_lines` | 1 row per (invoice, line) | table | QB invoice line items with parsed account-number family and revenue-line flag. **QB customers only.** |
+| `financials_invoice_lines` | 1 row per (invoice, line) | table | QB invoice line items with bundle components, discounts and a revenue-line flag. **QB customers only.** |
+| `financials_credit_memos` | 1 row per credit memo | table | QB AR credit memo headers (trade spend, deductions, returns) with remaining credit. **QB customers only.** |
+| `financials_credit_memo_lines` | 1 row per (credit memo, line) | table | QB credit memo line items, same rules as invoice lines. **QB customers only.** |
 | `financials_bills` | 1 row per bill | table | QB AP bills with vendor name and aging. **QB customers only.** |
 | `financials_payments` | 1 row per payment | table | QB payment records. **QB customers only.** |
 | `financials_purchases` | 1 row per purchase | table | QB purchase transactions with vendor name. **QB customers only.** |
@@ -36,6 +39,11 @@ Dataset: `{{env_prefix}}_dwh_mart` (in the customer's GCP project).
 | `financials_vendors` | 1 row per vendor | table | QB vendor master. **QB customers only.** |
 | `financials_items` | 1 row per item | table | QB item/product master. **QB customers only.** |
 | `financials_transactions` | 1 row per transaction line | table | Transaction-level drill-down with Drivepoint mappings. **QB customers only.** |
+| `marketing_ad_spend_campaign_day` | 1 row per (day, ad platform, account, campaign, network, device) | table | Daily ad spend with platform-claimed purchases and revenue. **Ad-enabled customers only** (Meta, Google Ads, TikTok, Amazon Ads). |
+| `marketing_spend_channel_day` | 1 row per (sales channel, day) | table | Daily ad spend beside net sales per channel: MER, nCAC, TACoS, with `ads_complete` / `currency_complete` flags. **Ad-enabled customers only.** |
+| `marketing_spend_tieout_month` | 1 row per (ad platform, month) plus 1 row per ledger account, class and month | table | Monthly ad-platform spend beside the Direct Advertising ledger accounts. **Ad-enabled customers only.** |
+| `marketing_offline_spend_month` | 1 row per (ledger account, class, month) | table | Monthly ledger spend for Other Advertising, Other Marketing and Marketing Agency. **Ad-enabled customers only.** |
+| `marketing_feed_health_day` | 1 row per (ad product, day) | table | Daily ad-feed health flags: missing days, zero runs, tie-out drift. **Ad-enabled customers only.** |
 
 Ignore `mart_test_model` — internal pipeline check.
 
@@ -45,17 +53,36 @@ those tenants and are **empty (but still queryable) for everyone else**. Only
 reach for them on explicitly week-level or intra-month questions; default to
 the monthly tables otherwise. See §"Weekly SmartModel" below.
 
-**Financials marts (fourth domain).** Fourteen `financials_*` tables in this same
+**Financials marts (fourth domain).** The `financials_*` tables in this same
 dataset expose the ERP general ledger, Drivepoint mapping status, and
 QuickBooks sub-ledger detail. The GL tables (`financials_general_ledger`,
 `financials_income_statement`, `financials_balance_sheet`,
 `financials_chart_of_accounts`, `financials_mapping_coverage`) are populated for
-every customer with a financial data connection. The ten QuickBooks-specific
-tables (`financials_invoices`, `financials_invoice_lines`, `financials_bills`,
+every customer with a financial data connection. The QuickBooks-specific
+tables (`financials_invoices`, `financials_invoice_lines`,
+`financials_credit_memos`, `financials_credit_memo_lines`, `financials_bills`,
 `financials_payments`, `financials_purchases`, `financials_journal_entries`,
 `financials_vendors`, `financials_items`, `financials_transactions`) exist for
 every tenant but are **empty for non-QB customers** (NetSuite, Xero, etc.).
 Full schema in the "Financials domain" section at the bottom of this document.
+
+**NetSuite marts (fifth domain).** Twenty `netsuite_*` tables in this same
+dataset come directly from the NetSuite SuiteQL loader: posting ledger lines,
+trial balance, NetSuite-native income statement and balance sheet,
+reconciliation checks, bill of materials and cost, inventory, and accounts
+payable. They carry no Drivepoint mapping fields and are populated only for
+customers whose SuiteQL loader runs (empty otherwise). Use the `financials_*`
+marts for Drivepoint-category statements; use `netsuite_*` for NetSuite-native
+statements, transaction drill, cost and AP. Full schema in the "NetSuite
+domain" section at the bottom of this document.
+
+**Marketing marts (sixth domain).** Customers with ad accounts connected and
+the ads marts enabled also have five `marketing_*` marts in this same dataset:
+daily ad spend by platform, spend and efficiency by sales channel, a monthly
+tie-out to the books, ledger-only marketing spend, and feed health. Every
+tenant has the tables; they are **empty for customers where the ads marts are
+not enabled**. Full schema in the "Marketing domain" section at the bottom of
+this document. For ad spend, read these marts before any other table.
 
 **Retail marts (third domain).** Brands with a retail data feed (Alloy / Muffin)
 also have ten `retail_*` marts in this same dataset — POS sell-through,
@@ -110,7 +137,7 @@ Order- and return-grain ecommerce. Source of truth for order-level totals.
 | `net_revenue` | FLOAT64 | = `net_sales + shipping + taxes` (NOT after-fees) |
 | `retail_delivery_fee`, `referral_fee`, `shipping_fee`, `affiliate_ads_commission`, `affiliate_commission`, `affiliate_partner_commission`, `commission_fees`, `fulfillment_fees`, `other_fees` | FLOAT64 | Selling expenses. NULL on channels where they don't apply (e.g. `commission_fees` is Amazon-only; `retail_delivery_fee` and `affiliate_*` are TikTok-only). NULL means "not applicable," not "missing data." Never blanket-`COALESCE(..., 0)` across channels. |
 | `total_fees` | FLOAT64 | Sum of the above |
-| `adjustments`, `settlement_amount` | FLOAT64 | TikTok-style settlement detail |
+| `adjustments`, `settlement_amount` | FLOAT64 | TikTok-style settlement detail. For TikTok fees, shipping and settlement by month, prefer `ecommerce_tiktok_seller_center_tieout`: it is dated by statement and ties to Seller Center, while this table is dated by order and its `shipping_fee` is a net shipping credit, not a fee (see that table). |
 | `city`, `province`, `province_code`, `zip`, `country`, `country_code` | STRING | Shipping geo |
 | `company` | STRING | Shipping address company field |
 
@@ -153,6 +180,123 @@ column** (it's `0`, not NULL, on order rows, so `SUM(returns)` across all
 rows works without a `transaction_type` filter). For everything else
 (gross sales, discounts, fees), filter `transaction_type = 'order'` or use
 the order-level table.
+
+---
+
+## Table: `ecommerce_tiktok_seller_center_tieout`
+
+TikTok Shop money by month, laid out like Seller Center's Financial Summary.
+**Use this table, not `ecommerce_transactions_order_level`, for TikTok fees,
+settlement/payout and any figure the customer will compare to Seller Center.**
+Customers without TikTok Shop v2 have no rows.
+
+**Grain.** One row per `company_id`, `channel`, `store`, `currency`,
+`date_basis` and `period_month`. **Always filter `date_basis` to one value or
+every figure is counted twice.**
+
+| `date_basis` | `period_month` is | Use for |
+|---|---|---|
+| `statement_date` | Month of the statement TikTok issued (UTC). | **Default.** Ties to Seller Center and to payouts. |
+| `order_created_date` | Month the order was placed, in the store's timezone. | Comparing with other order-dated tables, such as `ecommerce_transactions_order_level`. |
+
+Both bases hold the same statement items, so their lifetime totals are equal.
+Only the month a figure falls in differs, because a statement is issued days
+after the order.
+
+**Sign convention (TikTok's own).** Fees, refunds and discounts are **negative**.
+`shipping_cost` can be either sign (see Shipping). For every row:
+
+```
+settlement = net_sales + shipping_cost + total_fees + adjustments
+```
+
+**Seller Center P&L, top to bottom:**
+
+| Line | Column(s) | Notes |
+|---|---|---|
+| Gross Sales | `gross_sales` | Includes cancelled orders TikTok settled. |
+| Gross Sales Refund | `gross_sales_refund` | Negative. Includes the reversal of cancelled orders. |
+| Seller discount | `seller_discount`, `seller_discount_refund` | Negative / positive. |
+| **Net Sales** | `net_sales` | = gross + refund + seller discounts. **Excludes shipping.** |
+| Shipping | `shipping_cost` | Net shipping line; sign depends on the seller (see below). |
+| **Revenue before fees** | `revenue_before_fees` | = `net_sales + shipping_cost`. **Some customers (DIBS) call this "net sales".** If a customer's number is higher than `net_sales` by about the shipping amount, use this column. |
+| Fees | `referral_fee`, `affiliate_commission`, `affiliate_ads_commission`, `affiliate_partner_commission`, `platform_commission`, `refund_administration_fee`, `retail_delivery_fee`, `other_fees` | Negative (positive only when TikTok returns a fee on a refund). Add up to `total_fees`. |
+| **Total fees** | `total_fees` | TikTok's `fee_amount`. |
+| Adjustments | `adjustments` | See caveat below. |
+| **Settlement** | `settlement` | What TikTok pays out for the statements. |
+
+**Shipping.** `shipping_cost` is TikTok's net shipping line. These lines add up
+to it, with `other_shipping_cost` taking what TikTok includes but does not
+itemize: `customer_paid_shipping_fee` (+), `customer_paid_shipping_fee_refund` (−),
+`shipping_fee_subsidy` (+), `return_shipping_fee` (−), `promo_shipping_incentive`,
+`shipping_cost_discount`, `refund_shipping_cost_discount`, `fbm_shipping_cost`,
+`fbt_shipping_cost`, `fbt_fulfillment_fee` (−), `fbt_fulfillment_fee_reimbursement`,
+`shipping_insurance_fee` and `signature_confirmation_fee`. `actual_shipping_fee`
+is TikTok's actual shipping cost and is a **memo line, not part of that sum**.
+The sign depends on the seller. For a seller that ships itself (DIBS),
+`shipping_cost` is usually positive: customers pay shipping and TikTok subsidizes
+it. That is TikTok's own sign, not a data error. For a seller on Fulfilled by
+TikTok (JoySpring, Lys), it is negative, because it includes the FBT fulfillment
+fee. **Never call `shipping_cost` a fee or flip its sign.**
+`ecommerce_transactions_order_level.shipping_fee` is the same figure on an
+order-date basis.
+
+**Subsidies and tax (reference only; not part of `settlement`).**
+`platform_discount`, `platform_discount_refund` and `platform_refund_subsidy` are
+money TikTok funds for customers. `sales_tax`, `sales_tax_payment` and
+`sales_tax_refund` are tax TikTok collects and remits.
+
+**Other columns.** `cancelled_gross_sales` and `cancelled_gross_sales_refund`
+(the cancelled-order share of gross sales), `settled_orders` (distinct orders
+with a settled item), `sample_orders` (free samples; filled on
+`order_created_date` only, NULL on `statement_date`; they settle at $0).
+
+**Known gaps. Say so when they matter to the answer.**
+
+- **`adjustments` is only the order-linked adjustments, and is $0 for most
+  customers.** TikTok's order-linked statement feed has no statement-level
+  items such as ad-spend deductions, reimbursements and platform adjustments. A
+  payout in Seller Center can therefore differ from `settlement` by those
+  amounts (for DIBS, a few hundred dollars in most months and $4.9K in
+  March 2026).
+- **`other_fees`** is the part of `total_fees` that TikTok does not itemize. It
+  is mostly a percentage-of-sales fee: about 0.5% of net sales from late 2025,
+  about 4% to 5% from spring 2026 (7% to 8% for Lys since June 2026), higher in
+  campaign periods. Every TikTok Shop customer shows the same pattern. It is
+  money TikTok deducted and it is inside `settlement`; only its name in Seller
+  Center is not available through the API. Report it as "other TikTok fees",
+  not as an error, and do not drop it from a fee total.
+- `net_sales` is TikTok's net sales amount. It differs from
+  `ecommerce_transactions_order_level.net_sales` by a small timing amount,
+  because that table uses order totals and this one uses statement items.
+
+**Choosing between tables.**
+
+| Question | Table | Basis |
+|---|---|---|
+| TikTok fees, settlement, payout, "tie to Seller Center" | `ecommerce_tiktok_seller_center_tieout` | `statement_date` |
+| TikTok fees on the same month an order was placed | `ecommerce_tiktok_seller_center_tieout` | `order_created_date` |
+| Order, customer, SKU or geo detail for TikTok | `ecommerce_transactions_order_level` / `_line_item_level` | order date |
+
+`ecommerce_transactions_order_level.total_fees` for TikTok equals the tie-out's
+`total_fees` less the fees on settled cancelled, sample and replacement orders
+(under 0.3% for DIBS), because that table holds only orders in the orders model.
+Use the tie-out as canonical for TikTok fee totals.
+
+**Example. TikTok Shop fees and settlement by month for 2026:**
+
+```sql
+SELECT period_month,
+       net_sales, shipping_cost, revenue_before_fees,
+       referral_fee, affiliate_commission, affiliate_ads_commission,
+       other_fees, total_fees, adjustments, settlement
+FROM `{{env_prefix}}_dwh_mart.ecommerce_tiktok_seller_center_tieout`
+WHERE date_basis = 'statement_date'
+  AND period_month BETWEEN '2026-01-01' AND '2026-12-01'
+ORDER BY period_month
+```
+
+(Add `GROUP BY` and `SUM()` when the customer has several stores or channels.)
 
 ---
 
@@ -663,13 +807,15 @@ Five tables built from the Drivepoint financial mapping pipeline.
 
 ### QuickBooks sub-ledger tables (QB customers only)
 
-Nine tables sourced from QuickBooks via Airbyte. Deduplicated to the latest
+Eleven tables sourced from QuickBooks via Airbyte. Deduplicated to the latest
 extract per entity ID.
 
 | Table | Grain | Use for |
 |---|---|---|
 | `financials_invoices` | 1 row per invoice | AR invoice headers with aging (is_open, days_past_due). |
-| `financials_invoice_lines` | (invoice, line) | Invoice line items with parsed account_number, account_number_family, and is_revenue_line flag. |
+| `financials_invoice_lines` | (invoice, line) | Invoice line items (bundle components, discounts) with account, account_number_family, and is_revenue_line flag. |
+| `financials_credit_memos` | 1 row per credit memo | AR credit memo headers (trade spend, distributor deductions, returns) with remaining credit. |
+| `financials_credit_memo_lines` | (credit memo, line) | Credit memo line items, built with the same rules as invoice lines. |
 | `financials_bills` | 1 row per bill | AP bills with vendor name and aging. |
 | `financials_payments` | 1 row per payment | Payment records with customer and method. |
 | `financials_purchases` | 1 row per purchase | Purchase transactions with vendor name, payment_type. |
@@ -782,8 +928,11 @@ QuickBooks AR invoice headers with computed aging fields.
 ### Table: `financials_invoice_lines`
 
 Invoice line items. Explodes each invoice's Line JSON into one row per
-economic line (sales items, discounts, allowances). SubTotal lines are
-excluded so line amounts foot to the invoice total.
+economic line (sales items, discounts, allowances, bundle components).
+SubTotal lines are excluded, so line amounts foot to the invoice total before
+sales tax (tax sits on the header). A bundle is replaced by its component
+items when they carry the same dollars, so a bundle is never counted twice.
+`SUM(amount) WHERE is_revenue_line` is net revenue.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -794,16 +943,50 @@ excluded so line amounts foot to the invoice total.
 | `currency` | STRING | Invoice currency |
 | `line_id` | STRING | Line ID within the invoice |
 | `line_num` | INT64 | Line sequence |
-| `detail_type` | STRING | e.g. SalesItemLineDetail, DescriptionOnly |
+| `detail_type` | STRING | e.g. SalesItemLineDetail, DiscountLineDetail, GroupLineDetail, DescriptionOnly |
 | `item_id`, `item_name` | STRING | Product/item |
-| `account_id`, `account_name` | STRING | GL account the line posts to (colon-separated hierarchy) |
+| `account_id`, `account_name` | STRING | GL account the line posts to (colon-separated hierarchy). A discount line carries its discount account. Joins to `financials_chart_of_accounts` on `account_id`. |
 | `tax_code` | STRING | e.g. TAX, NON |
-| `quantity` | FLOAT64 | Units vary by item (cases vs eaches) |
-| `unit_price` | FLOAT64 | Line unit price |
-| `amount` | FLOAT64 | Line amount, signed as booked |
+| `quantity` | FLOAT64 | Units vary by item (cases vs eaches). For a bundle component, the extended quantity. |
+| `unit_price` | FLOAT64 | Line unit price. Not scaled by bundle quantity. |
+| `amount` | FLOAT64 | Line amount. Negative on a discount line. |
 | `account_number` | STRING | Parsed from the leading alphanumeric prefix of `account_name` (e.g. `41310N`) |
 | `account_number_family` | STRING | First digit of `account_number`. Groups into families: 4 = revenue, 5 = COGS, 6-9 = expenses, 1-3 = balance sheet. |
-| `is_revenue_line` | BOOL | TRUE when the line posts to a 41xxx sales account |
+| `is_revenue_line` | BOOL | TRUE when the line's account is Income-type in `financials_chart_of_accounts` (`account_type = 'Income'`): sales plus contra revenue such as discounts, trade spend and returns. Other Income (interest, misc.) is excluded. Does not depend on account numbers. |
+| `bundle_item_id`, `bundle_item_name` | STRING | Bundle (group) item, for a bundle component or a bundle that could not be split |
+| `bundle_quantity` | FLOAT64 | Bundles on the line. NULL when the line is not part of a bundle. |
+| `is_bundle_component` | BOOL | TRUE when the row is a component expanded from a bundle |
+
+### Table: `financials_credit_memos`
+
+QuickBooks AR credit memo headers. Credit memos carry trade spend,
+distributor deductions, and returns. Line detail is in
+`financials_credit_memo_lines`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `credit_memo_id` | STRING | QuickBooks credit memo ID |
+| `transaction_date` | DATE | Credit memo date |
+| `doc_number` | STRING | Credit memo document number |
+| `customer_id`, `customer_name` | STRING | Customer credited |
+| `currency` | STRING | Credit memo currency |
+| `exchange_rate` | FLOAT64 | FX rate |
+| `total_amount`, `home_total_amount` | FLOAT64 | Credit total, positive as booked |
+| `remaining_credit` | FLOAT64 | Credit not yet applied to an invoice or refunded |
+| `is_open` | BOOL | TRUE when `remaining_credit` > 0 |
+| `customer_memo` | STRING | Message shown to the customer |
+| `memo` | STRING | Private note |
+
+### Table: `financials_credit_memo_lines`
+
+Credit memo line items, built with the same rules as
+`financials_invoice_lines` (bundle components, negative discount lines,
+SubTotal lines excluded) and the same columns, with `credit_memo_id` in
+place of `invoice_id`. Amounts are **positive as booked**: a credit
+reduces revenue, so subtract `SUM(amount) WHERE is_revenue_line` from
+invoice revenue to get revenue net of credits. Lines can also post to
+non-revenue accounts such as a trade-spend clearing account, which
+`is_revenue_line` correctly leaves out.
 
 ### Table: `financials_bills`
 
@@ -953,6 +1136,8 @@ to Drivepoint mappings so each line carries its category and mapping status.
 - `financials_mapping_coverage`: `company_id, financial_statement`
 - `financials_invoices`: `invoice_id`
 - `financials_invoice_lines`: `invoice_id, line_id`
+- `financials_credit_memos`: `credit_memo_id`
+- `financials_credit_memo_lines`: `credit_memo_id, line_id`
 - `financials_bills`: `bill_id`
 - `financials_payments`: `payment_id`
 - `financials_purchases`: `purchase_id`
@@ -985,7 +1170,10 @@ to Drivepoint mappings so each line carries its category and mapping status.
    configuration. Do not sum quantities across items without normalizing.
 6. **`account_number_family` on invoice lines is a single character.** Use it
    for broad classification (4 = revenue, 5 = COGS), not exact account
-   matching.
+   matching. It is NULL when the chart of accounts has no account numbers;
+   use `is_revenue_line` (account type) for revenue instead.
+7. **Credit memo amounts are positive.** Subtract them from invoice revenue;
+   do not add them. Invoice discount lines are already negative.
 
 ### Financials discovery patterns
 
@@ -1058,6 +1246,29 @@ ORDER BY total_revenue DESC
 ```
 
 ```sql
+-- Revenue by customer and month, net of credit memos
+WITH invoiced AS (
+    SELECT customer_name, DATE_TRUNC(transaction_date, MONTH) AS month, SUM(amount) AS amount
+    FROM `{{env_prefix}}_dwh_mart.financials_invoice_lines`
+    WHERE is_revenue_line
+    GROUP BY 1, 2
+),
+credited AS (
+    SELECT customer_name, DATE_TRUNC(transaction_date, MONTH) AS month, SUM(amount) AS amount
+    FROM `{{env_prefix}}_dwh_mart.financials_credit_memo_lines`
+    WHERE is_revenue_line
+    GROUP BY 1, 2
+)
+SELECT customer_name, month,
+       COALESCE(invoiced.amount, 0)                               AS invoiced_revenue,
+       COALESCE(credited.amount, 0)                               AS credits,
+       COALESCE(invoiced.amount, 0) - COALESCE(credited.amount, 0) AS net_revenue
+FROM invoiced
+FULL OUTER JOIN credited USING (customer_name, month)
+ORDER BY month DESC, net_revenue DESC
+```
+
+```sql
 -- AP aging by vendor
 SELECT vendor_name,
        COUNT(*) AS open_bills,
@@ -1067,4 +1278,562 @@ FROM `{{env_prefix}}_dwh_mart.financials_bills`
 WHERE is_open
 GROUP BY 1
 ORDER BY total_outstanding DESC
+```
+
+---
+
+## NetSuite domain
+
+**Beta - metrics still under testing and validation.**
+
+A fifth mart family, built straight from the NetSuite SuiteQL loader (raw
+dataset `netsuiteSuiteqlRaw1`) instead of the Drivepoint financial mapping
+pipeline. Same dataset, `{{env_prefix}}_dwh_mart`, all names prefixed
+`netsuite_`. It gives native NetSuite detail: every posting ledger line, a
+trial balance, statements that follow NetSuite's own account, subsidiary,
+class, department and location structure, plus bill of materials (BOM), item
+cost, inventory, and accounts payable (AP) records.
+
+**Populated only for customers whose SuiteQL loader runs.** Tables exist for
+every tenant and return zero rows otherwise. As of Nov 2026 the ledger and
+statement marts have data for Seraphina and Gunner, the BOM / cost / inventory
+marts for Seraphina only, and the AP marts for Gunner only. Probe with
+`COUNT(*)` first (see discovery patterns).
+
+### NetSuite marts vs `financials_*` marts
+
+| Question | Use |
+|---|---|
+| P&L or balance sheet by **Drivepoint category** (`drivepoint_category_name`, `is_mapped`), or one query that works across QuickBooks, NetSuite, Xero | `financials_income_statement`, `financials_balance_sheet`, `financials_general_ledger` |
+| P&L or balance sheet by **NetSuite account, subsidiary, class, department, location** exactly as NetSuite presents them | `netsuite_income_statement`, `netsuite_balance_sheet` |
+| Drill from a statement number to the individual NetSuite transactions | `netsuite_ledger_line` |
+| Does the rebuilt statement tie to NetSuite's own report or ledger totals | `netsuite_statement_reconciliation`, `netsuite_trial_balance_control_check` |
+| Assembly cost, BOM, item cost, build cost, inventory by location | BOM / cost marts below (no `financials_*` equivalent) |
+| Vendor bills, AP aging, payments, purchase orders for a NetSuite customer | AP marts below (`financials_bills` etc. are QuickBooks-only and empty for NetSuite) |
+
+The `netsuite_*` statement marts carry **no Drivepoint mapping fields**
+(`drivepoint_category_*`, `sign_convention`, `is_mapped`). They are not the
+source for SmartModel actuals. Do not join them to `financials_*` on account
+fields without checking: `financials_*` ids and sign conventions come from the
+mapping pipeline, while `netsuite_*` ids are NetSuite internal ids.
+
+### Mart list
+
+| Table | Grain | Use for |
+|---|---|---|
+| `netsuite_ledger_line` | (transaction_id, transaction_line_id) | Posting ledger line drill. Partitioned by `period_month`. |
+| `netsuite_trial_balance` | (period_month, subsidiary_id, account_id, class_name, department_name, location_name) | Monthly activity and cumulative balance by account and dimensions. |
+| `netsuite_income_statement` | (period_month, section_code, account_id, class_name, department_name, location_name, subsidiary_id) | P&L in natural sign. |
+| `netsuite_balance_sheet` | (period_month, section_code, line_code, account_id, class_name, department_name, location_name, subsidiary_id) | As-of month-end balance sheet incl. retained earnings and net income lines. |
+| `netsuite_trial_balance_control_check` | (account_id, period_month) | Mart vs SuiteQL control totals. |
+| `netsuite_statement_reconciliation` | (statement, period_month, grain, section_code, account_number, class_name, department_name) | Rebuild vs emailed NetSuite statements. Only for customers that also get the emailed statements. |
+| `netsuite_bom_component` | (bom_revision_id, line_id) | BOM component lines, all revisions. |
+| `netsuite_bom_cost_rollup` | assembly_item_id | Recursive BOM cost per assembly vs actual build cost. |
+| `netsuite_build_cost` | transaction_id (Build) | Actual assembly build cost. |
+| `netsuite_build_component` | (transaction_id, sequence_number) | Components consumed by each build. |
+| `netsuite_item_cost` | item_id | Item cost fields and one resolved `unit_cost`. |
+| `netsuite_inventory_location_cost` | (item_id, location_id) | Average cost and on-hand value by item and location. |
+| `netsuite_inventory_balance` | (item_id, location_id, inventory_number_id, quantity_on_hand, quantity_available) | On hand by item, location and lot. |
+| `netsuite_cost_category` | cost_category_id | Item cost category reference. |
+| `netsuite_ap_vendor` | vendor_id | Vendor dimension. |
+| `netsuite_ap_vendor_bill` | vendor_bill_id | Vendor bills with open balance and aging. |
+| `netsuite_ap_vendor_payment` | vendor_payment_id | Vendor payments. |
+| `netsuite_ap_purchase_order` | purchase_order_id | PO headers with line rollups. |
+| `netsuite_ap_purchase_order_line` | (purchase_order_id, line_id) | PO lines. |
+| `netsuite_ap_purchase_order_status_count` | status_code | PO counts by status, loader count vs recount. |
+
+All are tables. Every row carries `data_source` (the raw table it came from).
+Column-level descriptions, including each calculation, are also stored as
+BigQuery column descriptions on the tables.
+
+### Shared ledger conventions (ledger, trial balance, statements)
+
+- **Which lines count.** Posting lines only (`is_posting`), the primary
+  accounting book (default book 1), lines with an account, and not NonPosting
+  or Stat accounts.
+- **Period.** `period_month` is the first day of the month of the accounting
+  period the line posts to, never the transaction date. Year-end adjustment
+  periods are folded into December. `fiscal_year` is the calendar year of
+  `period_month`, not a non-calendar fiscal year.
+- **Sign.** `amount`, `net_activity` and `closing_balance` are raw debit minus
+  credit (income and liabilities are normally negative). `natural_amount`,
+  the income statement `amount` and the balance sheet `balance` use natural
+  sign: flipped (x -1) for income, other_income, liability and equity; kept for
+  cogs, expense, other_expense and asset.
+- **Dimensions.** `class_name`, `department_name`, `location_name` are never
+  NULL: missing values are `'- No Class -'`, `'- No Department -'`,
+  `'- No Location -'`. Class names use `':'` between parent and child.
+- **`section_code`** is mapped from the NetSuite account type: `income`,
+  `cogs`, `expense`, `other_income`, `other_expense`, `asset`, `liability`,
+  `equity`.
+- **Currency.** Amounts are NetSuite accounting-line amounts with no currency
+  conversion in the marts.
+
+### Table: `netsuite_ledger_line`
+
+One row per posting ledger line, with account, subsidiary, class, department,
+location, currency symbol, and transaction header fields.
+
+| Column | Type | Notes |
+|---|---|---|
+| `transaction_id`, `transaction_line_id` | INT64 | Key. NetSuite internal ids |
+| `period_month` | DATE | Posting period month (partition column). Always filter on it |
+| `transaction_date`, `transaction_type`, `document_number`, `entity_name`, `memo` | mixed | Transaction detail from the line and header |
+| `account_id`, `account_number`, `account_name`, `account_type` | mixed | NetSuite account. `account_number` can repeat across `account_id`s |
+| `statement`, `section_code` | STRING | `income_statement` or `balance_sheet`; section from the account type |
+| `subsidiary_id`, `subsidiary_name`, `class_name`, `department_name`, `location_name` | mixed | Dimensions (see conventions) |
+| `amount` | NUMERIC | Debit minus credit, raw sign |
+| `natural_amount` | NUMERIC | `amount` x -1 for income, other_income, liability, equity |
+
+Debit and credit are not separate columns in this mart.
+
+### Table: `netsuite_trial_balance`
+
+Monthly cells at account x class x department x location x subsidiary.
+
+| Column | Type | Notes |
+|---|---|---|
+| `period_month`, `subsidiary_id`, `account_id`, `class_name`, `department_name`, `location_name` | mixed | Key |
+| `net_activity` | NUMERIC | The month's debit minus credit, raw sign |
+| `debit_total`, `credit_total`, `line_count` | mixed | The month's debit sum, credit sum, number of ledger lines |
+| `closing_balance` | NUMERIC | Running sum of `net_activity` per cell from the first stored month through this one. Raw sign. **Not reset at year end** |
+
+Only months with activity for a cell are stored. A quiet month has no row, so
+for an as-of balance use `netsuite_balance_sheet` or carry the latest earlier
+`closing_balance` forward.
+
+### Table: `netsuite_income_statement`
+
+P&L cells in natural sign. Rows with amount 0 are dropped.
+
+| Column | Type | Notes |
+|---|---|---|
+| `period_month`, `section_code`, `account_id`, `class_name`, `department_name`, `location_name`, `subsidiary_id` | mixed | Key |
+| `section_name`, `section_order` | STRING, INT64 | Income 1, Cost of Goods Sold 2, Expense 3, Other Income 4, Other Expense 5 |
+| `amount` | NUMERIC | Month activity, positive when the section behaves normally: -1 x `net_activity` for income and other_income, `net_activity` for cogs, expense, other_expense |
+
+Subtotals are not stored. Compute them from section totals: gross profit =
+income - cogs; net income = income - cogs - expense + other_income -
+other_expense. `amount` is monthly activity, not cumulative.
+
+### Table: `netsuite_balance_sheet`
+
+As-of month-end balances. `line_code` separates three kinds of row.
+
+| Column | Type | Notes |
+|---|---|---|
+| `period_month`, `period_end_date` | DATE | As-of month and its last day |
+| `section_code`, `section_order` | STRING, INT64 | asset 1, liability 2, equity 3 |
+| `line_code` | STRING | `account` (real account), `retained_earnings` (synthetic), `net_income` (synthetic) |
+| `account_id`, `account_number`, `account_name`, `account_type` | mixed | NULL on the synthetic lines (name is `Retained Earnings` or `Net Income`) |
+| `class_name`, `department_name`, `location_name`, `subsidiary_id` | mixed | Dimensions |
+| `balance` | NUMERIC | Natural sign. Assets: cumulative debit - credit. Liabilities and equity: cumulative credit - debit |
+
+Calculations:
+
+- `account` lines: cumulative activity from the first month through the as-of
+  month. Account 39000 is excluded.
+- `retained_earnings` = prior-fiscal-year P&L (sum over years before this one
+  of -1 x debit - credit) + cumulative account 39000.
+- `net_income` = current fiscal-year-to-date P&L (-1 x debit - credit).
+- Rows with `balance = 0` are dropped; months with no ledger activity at all
+  have no rows. Retained earnings roll at January 1 (calendar year).
+
+### Tables: `netsuite_trial_balance_control_check`, `netsuite_statement_reconciliation`
+
+- `netsuite_trial_balance_control_check` (account, month): `mart_amount`
+  (sum of `net_activity`) vs `control_amount` (SuiteQL control aggregate rolled
+  to the month), `difference = mart_amount - control_amount`, `is_match` true
+  when within 0.005.
+- `netsuite_statement_reconciliation`: rebuilt statement vs the **latest**
+  emailed NetSuite statement at `grain` = `section`, `account` or
+  `account_class_department` (finer columns are NULL at coarser grains).
+  `rebuilt_amount`, `emailed_amount`, `difference`, `is_tied` (within 0.005).
+  Empty when the customer has no emailed statements.
+
+### BOM and cost marts (Seraphina)
+
+Current-state cost data, not history. Common caveats: current BOM revision
+only for the roll-up (no as-of-date revision costing); no unit-of-measure
+conversion; routing, overhead and co-manufacturing costs are not included;
+costs are current item costs, not the cost at build time.
+
+| Table | Key columns | Calculated fields and notes |
+|---|---|---|
+| `netsuite_item_cost` | `item_id`, `item_type`, `average_cost`, `last_purchase_price`, `purchase_cost`, `vendor_cost` | `unit_cost` / `unit_cost_source` / `has_unit_cost`: OthCharge items (labour, tolling) use `purchase_cost`; all others take the first value above 0 of `average_cost`, `last_purchase_price`, `purchase_cost`, preferred-vendor `vendor_cost`. Zero means not costed (`unit_cost` NULL) |
+| `netsuite_bom_component` | `assembly_item_id`, `bom_revision_id`, `line_id`, `component_item_id`, `is_current_revision`, `is_master_default` | Includes every revision; filter `is_current_revision`. `quantity` is the yield-adjusted quantity per assembly unit (`bom_quantity` before yield). `extended_cost = quantity x unit_cost`, direct cost only (sub-assemblies not exploded). `is_sub_assembly` = component is an Assembly item |
+| `netsuite_bom_cost_rollup` | `assembly_item_id`, `rolled_up_unit_cost`, `is_fully_costed`, `build_unit_cost_weighted`, `last_build_unit_cost` | Recursive explosion of the root BOM (master default, else latest effective), quantities multiplied down, depth cap 10, cycle guard. `rolled_up_unit_cost` = sum of quantity x unit cost over leaf lines (components with no BOM) so sub-assemblies are never double counted. `is_fully_costed` true only if there is at least one leaf, every leaf has a cost, and nothing was cut off. **Filter `is_fully_costed` before trusting `rolled_up_unit_cost`.** `build_unit_cost_weighted` = built amount / built quantity from non-voided builds. `rolled_up_minus_item_average_cost` = roll-up minus the item's own average cost |
+| `netsuite_build_cost` | `transaction_id`, `assembly_item_id`, `build_date`, `quantity`, `unit_cost`, `net_amount` | One row per non-voided Build. `net_amount` is the build's total cost; `unit_cost` is the booked rate. Actual build cost typically exceeds the roll-up (routing, overhead, co-man cost, price timing) |
+| `netsuite_build_component` | `transaction_id`, `sequence_number`, `component_item_id`, `quantity` | `unit_cost` is the **current** item cost, not the cost at build time. `extended_cost = quantity x unit_cost`. Build columns are NULL when the build is voided or missing |
+| `netsuite_inventory_location_cost` | `item_id`, `location_id`, `average_cost`, `on_hand_value`, `quantity_on_hand`, `quantity_available` | NetSuite's per-location figures as loaded |
+| `netsuite_inventory_balance` | `item_id`, `location_id`, `inventory_number_id`, `quantity_on_hand`, `quantity_available` | `inventory_number_id` is 0 with no lot. Key includes the quantities because NetSuite has no unique key. Reads only the latest loader run, so the raw table must be loaded in full mode |
+| `netsuite_cost_category` | `cost_category_id`, `cost_category_name`, `cost_type` | Reference only (for example co-man fees); not joined into the cost models |
+
+### AP marts (Gunner)
+
+All amounts are in the document's own currency (`currency_id`) with no
+conversion, and currency, subsidiary, terms and category are ids only (names
+not loaded). NetSuite stores header totals negative; the marts flip them
+positive.
+
+| Table | Key columns | Calculated fields and notes |
+|---|---|---|
+| `netsuite_ap_vendor` | `vendor_id`, `vendor_name`, `is_inactive`, `balance` | `vendor_name` = company name, else entity name. `balance` is NetSuite's own vendor figure, not recomputed, and does not necessarily equal open bills. Includes placeholder vendors with negative ids |
+| `netsuite_ap_vendor_bill` | `vendor_bill_id`, `vendor_id`, `bill_date`, `due_date`, `status_code`, `total_amount`, `paid_amount`, `open_balance_amount` | `total_amount` = -1 x NetSuite total. `open_balance_amount` = unpaid amount for **Open (A) bills only**; Paid In Full (B), Cancelled (C) and Rejected (E) are 0. `is_open` = status A. `days_past_due` = days from `due_date` to the build date for Open bills past due, else 0 (evaluated when the model builds) |
+| `netsuite_ap_vendor_payment` | `vendor_payment_id`, `vendor_id`, `payment_date`, `payment_amount`, `cash_paid_amount` | `payment_amount` = -1 x NetSuite total. `cash_paid_amount` = 0 for voided payments. **Not linked to bills** (no application rows in the extract) |
+| `netsuite_ap_purchase_order` | `purchase_order_id`, `vendor_id`, `order_date`, `status_code`, `status_meaning`, `total_amount`, `line_count`, `line_amount` | `total_amount` = -1 x NetSuite total. `line_count`, `closed_line_count`, `quantity_ordered`, `quantity_billed`, `line_amount` roll up the PO lines; `line_amount` should equal `total_amount` (warn test) |
+| `netsuite_ap_purchase_order_line` | `purchase_order_id`, `line_id`, `item_id`, `expense_account_id`, `quantity`, `line_amount` | `quantity_unbilled` = `quantity` - `quantity_billed`. Item and expense lines only; expense lines have NULL `item_id`. Item names are not loaded |
+| `netsuite_ap_purchase_order_status_count` | `status_code`, `status_meaning`, `purchase_order_count`, `mart_purchase_order_count` | `purchase_order_count` is the loader's count at its last run; `mart_purchase_order_count` is the recount from the PO mart. A mismatch means the loads drifted. `total_amount` sums mixed currencies |
+
+AP data is a loader snapshot, not a continuous feed, so check `extracted_time`
+before reporting current balances.
+
+### NetSuite footguns
+
+1. **Empty tables are normal.** Probe with `COUNT(*)`; do not assume a
+   `netsuite_*` table has data because it exists.
+2. **No Drivepoint categories.** There is no `drivepoint_category_name` or
+   `is_mapped`. For Drivepoint-category views use `financials_*`.
+3. **Sign depends on the column.** Raw debit minus credit: `amount`,
+   `net_activity`, `closing_balance`. Natural sign: `natural_amount`, income
+   statement `amount`, balance sheet `balance`. Do not mix them in one sum.
+4. **Always filter `period_month` on `netsuite_ledger_line`.** It is
+   partitioned by month; unfiltered scans are expensive.
+5. **Trial balance has no rows for quiet months, and no year-end reset.** Use
+   `netsuite_balance_sheet` for as-of balances.
+6. **Balance sheet has synthetic rows.** `retained_earnings` and `net_income`
+   have NULL `account_id`. Summing only `line_code = 'account'` omits both.
+   Account 39000 is not an `account` line; it is folded into `retained_earnings`.
+7. **`fiscal_year` is the calendar year.** Retained earnings roll at January 1
+   regardless of the company's fiscal calendar.
+8. **`account_number` is not unique.** NetSuite can reuse a number across
+   `account_id`s; join on `account_id` for exact matches.
+9. **Roll-up cost is incomplete unless `is_fully_costed`.** It also excludes
+   routing, overhead and co-man cost, so it is normally below actual build cost.
+10. **Cost is current, not historical.** `unit_cost` and `netsuite_build_component`
+    costs use current item cost; BOM roll-up uses the current revision.
+11. **Inventory balance depends on a full-mode load** of its raw table.
+12. **Bills do not link to payments**, and `days_past_due` is computed at build
+    time. Cancelled and Rejected bills have `open_balance_amount = 0` even if
+    NetSuite shows an unpaid amount.
+13. **Amounts are not currency converted.** AP amounts are in `currency_id`;
+    ledger amounts are NetSuite's accounting-line amounts. Check
+    `currency_id` / `currency_symbol` before summing across documents.
+
+### Example question to table mapping
+
+| Question | Table and approach |
+|---|---|
+| "What was NetSuite revenue and COGS last month by class?" | `netsuite_income_statement`, filter `period_month`, group by `section_code` and `class_name`, sum `amount` |
+| "Show gross profit by month this year" | `netsuite_income_statement`: sum `amount` where `section_code = 'income'` minus where `'cogs'`, by `period_month` |
+| "What is our cash balance at the end of October?" | `netsuite_balance_sheet`, `period_month = '2026-10-01'`, `line_code = 'account'`, `account_type = 'Bank'`, sum `balance` |
+| "Does the balance sheet balance at month end?" | `netsuite_balance_sheet`: sum `balance` for asset vs sum for liability + equity (include the `retained_earnings` and `net_income` lines) |
+| "Which transactions make up expense account 60100 in August?" | `netsuite_ledger_line`, filter `period_month` and `account_number`, list `document_number`, `entity_name`, `memo`, `natural_amount` |
+| "Does the dbt rebuild tie to the NetSuite statements?" | `netsuite_statement_reconciliation` where `NOT is_tied`; `netsuite_trial_balance_control_check` where `NOT is_match` |
+| "What does it cost to make assembly X?" | `netsuite_bom_cost_rollup`: `rolled_up_unit_cost` if `is_fully_costed`, compare `build_unit_cost_weighted`, `last_build_unit_cost` |
+| "What are the components and cost lines of assembly X's current BOM?" | `netsuite_bom_component` where `is_current_revision` and `assembly_item_id` = X |
+| "What did we actually spend building X last quarter?" | `netsuite_build_cost`, filter `assembly_item_id`, `build_date`; sum `net_amount`, divide by sum `quantity` |
+| "How much inventory do we hold at each location and what is it worth?" | `netsuite_inventory_location_cost` (`on_hand_value`); lot-level quantities from `netsuite_inventory_balance` |
+| "Which items have no cost?" | `netsuite_item_cost` where NOT `has_unit_cost` |
+| "How much do we owe vendors and what is overdue?" | `netsuite_ap_vendor_bill`, `is_open`; sum `open_balance_amount`, group by `vendor_name`, bucket `days_past_due` |
+| "What POs are still open and not fully billed?" | `netsuite_ap_purchase_order` by `status_meaning`; lines in `netsuite_ap_purchase_order_line` with `quantity_unbilled > 0` and NOT `is_closed` |
+| "How many POs are in each status?" | `netsuite_ap_purchase_order_status_count` |
+
+### NetSuite discovery patterns
+
+```sql
+-- Which NetSuite marts have data for this customer?
+SELECT 'netsuite_ledger_line' AS mart, COUNT(*) AS row_count FROM `{{env_prefix}}_dwh_mart.netsuite_ledger_line`
+UNION ALL SELECT 'netsuite_balance_sheet', COUNT(*) FROM `{{env_prefix}}_dwh_mart.netsuite_balance_sheet`
+UNION ALL SELECT 'netsuite_bom_cost_rollup', COUNT(*) FROM `{{env_prefix}}_dwh_mart.netsuite_bom_cost_rollup`
+UNION ALL SELECT 'netsuite_ap_vendor_bill', COUNT(*) FROM `{{env_prefix}}_dwh_mart.netsuite_ap_vendor_bill`
+```
+
+```sql
+-- Monthly P&L by section
+SELECT period_month, section_code, SUM(amount) AS amount
+FROM `{{env_prefix}}_dwh_mart.netsuite_income_statement`
+WHERE period_month >= '2026-01-01'
+GROUP BY 1, 2
+ORDER BY period_month, MIN(section_order)
+```
+
+```sql
+-- Balance sheet at a month end, including retained earnings and net income
+SELECT section_code, line_code, account_name, SUM(balance) AS balance
+FROM `{{env_prefix}}_dwh_mart.netsuite_balance_sheet`
+WHERE period_month = '2026-10-01'
+GROUP BY 1, 2, 3
+ORDER BY MIN(section_order), line_code, account_name
+```
+
+```sql
+-- Fully costed assemblies: roll-up vs actual build cost
+SELECT assembly_item_name, rolled_up_unit_cost, item_average_cost,
+       build_unit_cost_weighted, last_build_unit_cost, last_build_date
+FROM `{{env_prefix}}_dwh_mart.netsuite_bom_cost_rollup`
+WHERE is_fully_costed AND NOT is_inactive_assembly
+ORDER BY assembly_item_name
+```
+
+```sql
+-- Open vendor bills by vendor with worst aging
+SELECT vendor_name,
+       COUNT(*)                 AS open_bills,
+       SUM(open_balance_amount) AS open_balance,
+       MAX(days_past_due)       AS max_days_past_due
+FROM `{{env_prefix}}_dwh_mart.netsuite_ap_vendor_bill`
+WHERE is_open
+GROUP BY 1
+ORDER BY open_balance DESC
+```
+
+---
+
+## Marketing domain
+
+A sixth mart family. Same dataset, `{{env_prefix}}_dwh_mart`, all names
+prefixed `marketing_`. It carries ad-platform spend (Meta, Google Ads, TikTok
+auction, TikTok Shop GMV Max, Amazon Ads) by day, rolls it to the sales
+channel it pays for, and ties it back to the Direct Advertising accounts in the
+books.
+
+**Use these for ad spend, MER, nCAC and TACoS.** They are the source of truth
+for daily ad spend. Do not rebuild spend from the raw ad connector datasets,
+which the query connector does not allow.
+
+**Only populated for customers with the ads marts enabled.** The tables exist
+for every tenant and return zero rows otherwise. Probe with
+`SELECT COUNT(*), MAX(report_date)` on `marketing_ad_spend_campaign_day`, and
+`SELECT DISTINCT ad_platform`, before assuming a platform is connected. A
+platform that is connected but not running (for example Google Ads with no
+spend this year) has no rows of its own; see "Zero spend vs missing feed".
+
+### Tables
+
+| Table | Grain | Use for |
+|---|---|---|
+| `marketing_ad_spend_campaign_day` | day × ad platform × account × campaign × network × device | Spend by platform and campaign; platform-claimed purchases and revenue |
+| `marketing_spend_channel_day` | sales channel × day | Spend, net sales, MER, nCAC and TACoS by channel |
+| `marketing_spend_tieout_month` | ad platform × month (platform rows) and ledger account × class × month (ledger rows) | Platform spend next to the Direct Advertising lines in the books |
+| `marketing_offline_spend_month` | ledger account × class × month | Other Advertising, Other Marketing, Marketing Agency from the books |
+| `marketing_feed_health_day` | ad product × day | Which days or feeds look wrong |
+
+`ad_platform` and `ad_product` hold the same values:
+
+| Value | Platform |
+|---|---|
+| `meta` | Meta (Facebook and Instagram) ads |
+| `google_ads` | Google Ads |
+| `tiktok_ads` | TikTok Ads (auction) |
+| `tiktok_gmv_max` | TikTok Shop GMV Max |
+| `amazon_sp` | Amazon Sponsored Products |
+| `amazon_sd` | Amazon Sponsored Display |
+| `amazon_sb` | Amazon Sponsored Brands |
+
+Amazon spend is the sum of all three Amazon ad types. Filter
+`ad_platform IN ('amazon_sp', 'amazon_sd', 'amazon_sb')` or
+`sales_channel = 'Amazon'`; never use only Sponsored Products and Sponsored
+Display. A platform with no rows for a customer has no connection or no spend.
+
+The default `sales_channel` for each platform: `meta`, `google_ads` and
+`tiktok_ads` → `Shopify`; `tiktok_gmv_max` → `TikTokShop`; the three Amazon
+platforms → `Amazon`. This is the Drivepoint default, not a per-customer rule.
+
+### Table: `marketing_ad_spend_campaign_day`
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id` | STRING | Provenance |
+| `report_date` | DATE | Spend day (GMT) |
+| `ad_platform`, `ad_product` | STRING | See the platform table above |
+| `grain_level` | STRING | `campaign` (Meta, TikTok auction) \| `account_network_device` (Google) \| `advertiser` (GMV Max) \| `account` (Amazon) |
+| `ad_account_id`, `campaign_id`, `campaign_name` | STRING | NULL where the source has no such key (Google and Amazon have no campaign) |
+| `network`, `device` | STRING | Google only |
+| `sales_channel`, `pl_category` | STRING | Default channel for the platform; `pl_category` is `direct_advertising` |
+| `source_currency` | STRING | Currency the platform reported. NULL for TikTok (no currency field). |
+| `spend_source_currency` | FLOAT64 | Spend in the platform's own currency |
+| `spend` | FLOAT64 | **Spend in USD. Use this for totals.** NULL when the platform's currency is not USD (no rate is invented) and on a short missing-data gap. 0 on a no-spend day (see below). |
+| `fx_rate`, `fx_rate_date` | FLOAT64, DATE | 1.0 only for same-currency rows |
+| `fx_status` | STRING | `same_currency` \| `currency_assumed` (TikTok; spend treated as USD) \| `no_rate` (non-USD, spend NULL). NULL on days with no source row. |
+| `attribution_window` | STRING | The platform's own account setting, a label only |
+| `platform_conversions_by_window` | JSON | Purchase counts keyed by the window the platform sent (Meta: `1d_click`, `7d_click`, `28d_click`, `1d_view`; Amazon Sponsored Products: `purchases_30d`). Windows overlap; never add them. |
+| `platform_revenue_by_window` | JSON | Platform-claimed purchase value, same keys. **Platform-claimed, not net sales; never add it to `net_sales`.** NULL for Amazon (the source writes 0). |
+| `has_source_row` | BOOL | TRUE when the platform sent a row for the day |
+| `is_assumed_zero_spend` | BOOL | TRUE on a day with no source row that is read as $0 (see below) |
+| `first_spend_date` | DATE | First day this platform had spend above 0 |
+| `platform_metrics` | JSON | Curated extras such as impressions and clicks |
+
+Days with no source row appear as one placeholder row with the grain keys NULL,
+so a quiet day is visible instead of silently absent.
+
+### Table: `marketing_spend_channel_day`
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id` | STRING | Provenance |
+| `report_date` | DATE | Day (GMT) |
+| `sales_channel` | STRING | `Shopify` \| `Amazon` \| `TikTokShop` |
+| `reporting_currency` | STRING | Always `USD` |
+| `spend` | FLOAT64 | Ad spend that day for the channel, USD |
+| `net_sales` | FLOAT64 | USD orders only, plus returns on the day they were booked |
+| `new_customer_orders` | INT64 | First-time customers' orders |
+| `ncac` | FLOAT64 | `spend / new_customer_orders` |
+| `mer_spend_over_net_sales` | FLOAT64 | `spend / net_sales` (MER in this mart's convention) |
+| `revenue_over_spend` | FLOAT64 | `net_sales / spend` |
+| `tacos` | FLOAT64 | Same ratio as MER, populated for `Amazon` only |
+| `ads_complete` | BOOL | FALSE when a platform mapped to this channel is missing data for the day |
+| `currency_complete` | BOOL | FALSE when an order that day was not in USD and was left out of `net_sales` |
+| `excluded_currencies` | STRING | The currencies left out, for example `GBP` |
+
+To compute a ratio over a period, sum `spend` and `net_sales` first and divide
+once; never average the daily ratios.
+
+### Table: `marketing_spend_tieout_month`
+
+Two kinds of rows share the table. **Do not add them together.**
+
+- **Platform rows** (`ad_platform` set): one per ad platform per month, with
+  `platform_spend` (USD). The ledger columns are NULL.
+- **Ledger rows** (`ad_platform` NULL): one per Direct Advertising account,
+  class and month, with `gl_spend`. The platform columns are NULL.
+
+A ledger line is never assigned to an ad platform; Account Mapping does not
+say which platform a Direct Advertising account belongs to.
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id` | STRING | Provenance |
+| `report_month` | DATE | First day of the month |
+| `ad_platform` | STRING | Platform rows only |
+| `reporting_currency` | STRING | `USD` |
+| `platform_spend` | FLOAT64 | Platform rows only. 0 for a month where the platform sent no rows because it was paused or not running. |
+| `gl_account_name`, `gl_segment`, `gl_segment_field`, `drivepoint_category_name` | STRING | Ledger rows only. `gl_segment_field` is `class`; the channel is the text after `: ` in `drivepoint_category_name`. |
+| `gl_spend` | FLOAT64 | Ledger rows only |
+| `gap_amount`, `gap_pct` | FLOAT64 | Not populated yet (always NULL) |
+| `reason_code` | STRING | Platform rows: `unmapped_account` (no Direct Advertising accounts mapped) \| `missing_feed` (a short gap in the platform's feed that month) \| NULL |
+| `plan_id`, `plan_spend` | STRING, FLOAT64 | Not populated yet (always NULL) |
+
+### Table: `marketing_offline_spend_month`
+
+Ledger spend for the categories that make fully loaded marketing larger than
+Direct Advertising: `other_advertising`, `other_marketing`, `marketing_agency`.
+Direct Advertising stays on the tie-out, so do not add the two tables for the
+same category.
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id`, `report_month` | STRING, DATE | Provenance and first day of the month |
+| `gl_account_id`, `gl_account_name`, `gl_segment`, `gl_segment_field` | STRING | The ledger account and class (`gl_segment_field` is `class`) |
+| `sales_channel` | STRING | Channel named in the mapped category (text after `: `), NULL when the name has none |
+| `pl_category` | STRING | `other_advertising` \| `other_marketing` \| `marketing_agency` |
+| `drivepoint_category_name`, `reporting_currency`, `gl_raw_channel_tag` | STRING | Mapped name, `USD`, and the ledger system tag (for example Quickbooks) |
+| `spend` | FLOAT64 | Ledger spend, USD |
+
+### Table: `marketing_feed_health_day`
+
+Flags per ad platform and day for spotting broken or suspicious feeds. One row
+per `ad_product` per day from its first spend day.
+
+| Column | Type | Notes |
+|---|---|---|
+| `company_id`, `report_date`, `ad_product` | | Grain |
+| `has_source_row` | BOOL | The platform sent a row |
+| `spend` | FLOAT64 | The day's spend; 0 on a no-spend day, NULL on a missing day |
+| `source_currency` | STRING | |
+| `zero_run` | BOOL | 3+ days at $0 after recent positive spend |
+| `missing_row` | BOOL | A short gap with no row (not a long no-spend run) |
+| `missing_feed` | BOOL | Reserved for a synthetic month-level row where the books show Direct Advertising but a platform has no feed. Not populated today, because the tie-out does not assign ledger lines to platforms. |
+| `unconverted_currency` | BOOL | A non-USD source row with no rate |
+| `tieout_drift` | BOOL | Reserved for platform spend differing from the books by more than 10% with no reason code. Not populated today (the tie-out's `gap_pct` is NULL). |
+| `dollar_impact`, `fixer` | FLOAT64, STRING | Size of the issue; `pipeline` when the fix is a data pipeline repair |
+| `stale`, `last_extract` | BOOL, TIMESTAMP | Not implemented yet (always FALSE and NULL) |
+
+### Zero spend vs missing feed
+
+A paused platform sends no rows at all, which looks the same as a broken feed.
+The marts tell them apart by length:
+
+- A run of **7 or more consecutive days** with no rows from a platform (between
+  two source rows, or from the last source row up to today) is a pause, or a
+  platform that is connected but not running. Those days are **$0 of spend,
+  not missing data**: `is_assumed_zero_spend` is TRUE, `spend` is 0,
+  `ads_complete` stays TRUE, the month's `platform_spend` is 0, and there is
+  no `missing_feed` or `missing_row`.
+- A **shorter run** is more likely a sync gap. It stays missing: `spend` is
+  NULL, `ads_complete` is FALSE, and the month gets `reason_code =
+  'missing_feed'`.
+
+Report a long no-spend period as `$0` or "paused", not as missing data. If
+spend is 0 for a platform across a whole period, say the platform had no spend
+that period and name the dates.
+
+### Marketing footguns
+
+1. **`spend` is NULL for non-USD platforms.** `fx_status = 'no_rate'` rows keep
+   `spend_source_currency` but no USD `spend`. Say so rather than treating the
+   NULL as 0.
+2. **Platform revenue is not net sales.** `platform_revenue_by_window` is what
+   the platform claims, by attribution window. Use `net_sales` on
+   `marketing_spend_channel_day` for efficiency ratios.
+3. **Do not add platform rows and ledger rows** on the tie-out, and do not
+   assign a ledger amount to a platform.
+4. **A platform's spend and the books will differ.** A ledger account mapped
+   to Direct Advertising can include charges that are not advertising, and
+   reclassified accounts move amounts between categories. Report the gap with
+   both figures instead of forcing a match.
+5. **GMV Max `gross_revenue`** (in `platform_metrics`) is platform-claimed
+   revenue. Never add it to net sales.
+6. **Order currency.** `net_sales` on the channel mart counts USD orders only;
+   check `currency_complete` and `excluded_currencies` before quoting a ratio.
+
+### Marketing discovery patterns
+
+```sql
+-- Which platforms have rows, and through what date?
+SELECT ad_platform, MIN(report_date) AS first_day, MAX(report_date) AS last_day,
+       SUM(spend) AS spend
+FROM `{{env_prefix}}_dwh_mart.marketing_ad_spend_campaign_day`
+WHERE has_source_row
+GROUP BY 1
+ORDER BY 1
+```
+
+```sql
+-- Monthly spend by platform, with no-spend days kept as $0
+SELECT DATE_TRUNC(report_date, MONTH) AS report_month, ad_platform,
+       SUM(spend) AS spend,
+       LOGICAL_AND(has_source_row OR is_assumed_zero_spend) AS complete
+FROM `{{env_prefix}}_dwh_mart.marketing_ad_spend_campaign_day`
+WHERE report_date >= '2026-01-01'
+GROUP BY 1, 2
+ORDER BY 1, 2
+```
+
+```sql
+-- MER and nCAC by channel for a month (sum first, then divide)
+SELECT sales_channel,
+       SUM(spend) AS spend, SUM(net_sales) AS net_sales,
+       SAFE_DIVIDE(SUM(spend), SUM(net_sales)) AS mer,
+       SAFE_DIVIDE(SUM(spend), SUM(new_customer_orders)) AS ncac,
+       LOGICAL_AND(ads_complete) AS ads_complete
+FROM `{{env_prefix}}_dwh_mart.marketing_spend_channel_day`
+WHERE report_date BETWEEN '2026-10-01' AND '2026-10-31'
+GROUP BY 1
+ORDER BY 1
+```
+
+```sql
+-- Platform spend next to the Direct Advertising ledger, by month
+SELECT report_month, ad_platform, platform_spend, reason_code
+FROM `{{env_prefix}}_dwh_mart.marketing_spend_tieout_month`
+WHERE ad_platform IS NOT NULL
+ORDER BY report_month, ad_platform
+```
+
+```sql
+SELECT report_month, gl_account_name, gl_segment, drivepoint_category_name, gl_spend
+FROM `{{env_prefix}}_dwh_mart.marketing_spend_tieout_month`
+WHERE ad_platform IS NULL
+ORDER BY report_month, gl_account_name
 ```
