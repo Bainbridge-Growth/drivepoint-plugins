@@ -30,7 +30,7 @@ stranded by a pure vocabulary gap, not a data gap.
 
 That is the canonical failure. An analyst who knew the model would have said: *"This
 model surfaces that as Net Revenue — here's the number — and note Net Revenue here =
-Net Sales + shipping + taxes, so if you specifically want product-only net sales,
+Net Sales + shipping (sales tax is excluded), so if you specifically want product-only net sales,
 that's a different line."* **Bridge, explain, deliver. Never strand.**
 
 ---
@@ -51,8 +51,8 @@ column, do NOT report it missing and stop. Run this procedure:
    exists for every customer, and labels drift. Never invent a `metric_id`.
 4. **If the literal term is absent, name the closest line and explain the difference.**
    "There's no `netSales` line in this model; the top line it carries is `netRevenue`.
-   They differ by shipping + taxes. Here's net revenue; I can approximate net sales as
-   netRevenue − shipping − taxes if those lines exist — want that?"
+   They differ by shipping (sales tax is excluded). Here's net revenue; I can approximate net sales as
+   netRevenue − shipping if that line exists — want that?"
 5. **Deliver the number with the definitional caveat**, and state which line you used.
    Always say *"interpreting 'X' as the model's 'Y' line"* so the user can correct you.
 
@@ -91,12 +91,12 @@ Standing sub-rules:
 >
 > **Good response:** "This model doesn't carry a line literally called *net sales* —
 > its top revenue line is **Net Revenue** (`incomeStatement.netRevenue`). In Drivepoint,
-> Net Revenue = Net Sales + shipping + taxes, where Net Sales = Gross Sales − discounts −
+> Net Revenue = Net Sales + shipping (sales tax is excluded), where Net Sales = Gross Sales − discounts −
 > returns. So:
 > - **Net Revenue, [month]:** USD X (actual) vs USD Y (budget) → variance Z
-> - If you specifically mean *product-only net sales* (ex-shipping/tax), this model
+> - If you specifically mean *product-only net sales* (ex-shipping), this model
 >   [does / does not] break out `netSales` separately — [here it is / I can derive it as
->   netRevenue − shipping − taxes].
+>   netRevenue − shipping].
 >
 > Which definition do you want me to track from here on?"
 
@@ -121,7 +121,7 @@ match with `LOWER(metric_id) LIKE '%dtconline%'`.
 | discounts, promos, markdowns | Discounts → `incomeStatement.discounts` | Contra-revenue; stored **negative** in the ecommerce mart. |
 | returns, refunds, RMAs | Returns → `incomeStatement.returns` | Contra-revenue; stored negative. |
 | **net sales**, product revenue, "net we kept on product" | Net Sales → `incomeStatement.netSales` | = Gross Sales − discounts − returns. **May not exist for every customer** — if absent, see Net Revenue. The #1 confusion (see worked example). |
-| **net revenue**, revenue, total revenue, "the top line," "what we booked" | Net Revenue → `incomeStatement.netRevenue` | = Net Sales + shipping + taxes. For many customers this is the **headline top line**, and the line a user calling for "net sales" actually wants. **NOT after platform fees.** |
+| **net revenue**, revenue, total revenue, "the top line," "what we booked" | Net Revenue → `incomeStatement.netRevenue` | = Net Sales + shipping (sales tax is excluded). For many customers this is the **headline top line**, and the line a user calling for "net sales" actually wants. **NOT after platform fees.** |
 | revenue after fees, net proceeds, settlement, "what hit the bank" | Net Revenue − fees (derive) | No standard rollup — compute `netRevenue − total_fees` on the ecommerce mart, or discover a customer line. |
 | "sales" (bare, no qualifier) | Ambiguous — gross / net sales / net revenue | Don't guess. Default to **net revenue** for "revenue," but state the assumption and offer the alternatives. |
 | trade spend, deductions, allowances, chargebacks (retailer), slotting, scan-downs, off-invoice, billbacks, MCBs, free fills, co-op | Contra-revenue between gross and net (often inside discounts/returns rollups or customer opex) | CPG-specific; **reduces net sales, not a marketing expense** (see Primer §3). Discover where this customer books it — varies. |
@@ -225,13 +225,13 @@ Gross sales
   − returns / refunds                        (contra-revenue)
   − trade spend / allowances / chargebacks   (contra-revenue; CPG retail)
 = Net sales                                  ← classic CPG top line
-  + shipping income + taxes billed           (Drivepoint folds these in)
+  + shipping income                          (Drivepoint folds this in; sales tax is excluded)
 = Net revenue                                ← Drivepoint's headline top line
 ```
 
 Total gross-to-net deductions commonly run **30–40% of gross** for retail CPG, leaving
 net ~60–70%. **Net Sales vs Net Revenue is the load-bearing distinction** for this skill:
-Net Sales is product-only; Net Revenue adds shipping + taxes. Neither is "after fees."
+Net Sales is product-only; Net Revenue adds shipping (sales tax is excluded). Neither is "after fees."
 
 **Caveat — the waterfall can invert.** The "net ~60–70% of gross" figure is a DTC/retail rule of thumb, not
 a law. For wholesale/food-service models, **Net Revenue can exceed Gross Sales** (freight/other income

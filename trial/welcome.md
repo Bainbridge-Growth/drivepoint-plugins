@@ -394,11 +394,11 @@ Gross sales
   - returns / refunds                        (contra-revenue)
   - trade spend / allowances / chargebacks   (contra-revenue; CPG retail)
 = Net sales                                  <- classic CPG top line
-  + shipping income + taxes billed
+  + shipping income
 = Net revenue                                <- Drivepoint's headline top line
 ```
 
-Total gross-to-net deductions commonly run 30-40% of gross for retail CPG. Net Sales is product-only; Net Revenue adds shipping + taxes. Neither is "after fees."
+Total gross-to-net deductions commonly run 30-40% of gross for retail CPG. Net Sales is product-only; Net Revenue adds shipping (sales tax is excluded). Neither is "after fees."
 
 ### Profitability ladder (CM levels operators use)
 
