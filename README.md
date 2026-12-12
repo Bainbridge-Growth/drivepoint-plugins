@@ -96,6 +96,7 @@ drivepoint-plugins/                          ← marketplace root
           product-mapping/
           report-catalog/
           report-creation-guide/
+          roll-model/                        ← roll plans forward or back with roll_plans
           sample-queries/
           saved-reports-guide/
           scenario-planning/

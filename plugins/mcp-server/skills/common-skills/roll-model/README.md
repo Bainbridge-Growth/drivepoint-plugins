@@ -1,0 +1,1 @@
+How to roll one or more plans forward or back (move the last Actual month) with roll_plans, follow the rolls, and retry failed ones. Read whenever the user asks to roll, roll forward, roll back, close the month, or move actuals to a month.
