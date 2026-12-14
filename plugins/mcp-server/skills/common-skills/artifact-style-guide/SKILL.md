@@ -416,6 +416,8 @@ Never use:
   with `SignatureFooter`. Not for connector artifacts.
 - Non-data reference guides (tab-by-tab instructions, field maps):
   customer-built compact shell + Example 8 in `example-artifacts.md`.
+- **KPI cards:** see "KPI cards" below. In Neo, use the provided
+  `<KpiGrid>` / `<KpiCard>`; never declare your own.
 - Dashboards: card grid for KPIs across the top (2–4 columns on desktop,
   stack on narrow), main chart below, supporting table at the bottom.
 - Scenario previews (canonical): impact-statement header (logo top-right via
@@ -442,6 +444,35 @@ Never use:
 
 ---
 
+## KPI cards
+
+Headline numbers (2–6 per artifact) go in a card grid, and the card must
+never let a long value spill past its edge: `$7,454,191` at 24px needs
+about 165px, and a card in a side-by-side or narrow preview is often
+narrower than that.
+
+- **Neo (the sandbox lists `KpiGrid` and `KpiCard` as in scope):** use
+  `<KpiGrid>` with `<KpiCard label value sub delta deltaLabel />`.
+  **Never declare your own `KpiCard`, `KpiGrid`, or a tile built from
+  `dp-kpi*` classes or ad-hoc Tailwind.** The provided card measures its
+  width and switches to compact notation (`$7,454,191` → `$7.45M`) when the
+  full value does not fit; the full value stays on hover and for screen
+  readers.
+- Pass the **full formatted string** as `value` (`fmtMoney(total, CURRENCY)`,
+  `fmtCount(n)`, `fmtPct(x)`). Do **not** pre-abbreviate it yourself
+  (`fmtMoneyCompact`, `toFixed(2) + 'M'`); the card decides based on the
+  space it has. Keep currency and unit in the string (`$`, `%`, `€`).
+- Add `exact` (`<KpiCard label="Cash" value={fmtMoney(cash, CURRENCY)} exact />`)
+  only when every place value must be shown, such as a reconciliation tie-out
+  or a figure the reader will copy into a model. An `exact` card never
+  compacts; if the value is too wide it is ellipsized with the full value on
+  hover. Prefer a narrower grid (2 columns) for `exact` cards.
+- Percentages, ratios, and values with units (`12,345 units`) are never
+  compacted; keep them short.
+- **Hosts that do not provide `KpiCard`:** use the fallback tile in
+  Example 1 of `example-artifacts`, which truncates with a `title` instead
+  of overflowing. Do not copy that fallback into Neo.
+
 ## Data hygiene rules for artifacts
 
 1. If the result has >25 rows, show top 25 and a single "Others" row that
@@ -463,29 +494,30 @@ Never use:
 
 ---
 
-## Linking to existing Drivepoint reports
+## Linking to the report gallery
 
 **If `report-catalog.md` is not present in Knowledge, set
-`REPORT_LINK = null` for every artifact** — the footer block below
-short-circuits on null and renders nothing. Don't fabricate a link or
-guess a bundle ID.
+`REPORT_LINK = null` for every artifact.** The footer below renders nothing
+when the link is null. Do not fabricate a card, and do not guess a bundle id
+or a `/reports/bundle/` URL.
 
-When the catalog IS present and a bundle matches the question's intent,
-render a link footer above the data-source line. Use this pattern:
+When the catalog is present and one gallery card matches the question's
+intent, render a link footer above the data-source line. The URL is the
+gallery page. The name is that card's display name. Use this pattern:
 
 ```jsx
 // At the top of the component:
 const COMPANY_ID = '<resolved from the query result — never hardcode>';
-// Set to null if no stock bundle matches the question's intent.
+// Set to null if no gallery card matches the question's intent.
 const REPORT_LINK = {
-  name: 'Financial Statements',
-  url: `https://app.drivepoint.io/${COMPANY_ID}/reports/bundle/finance_bundle`,
+  name: 'Profit and Loss Statement',
+  url: `{{app_base_url}}/neo/${COMPANY_ID}/reports/gallery`,
 };
 
 // In the JSX, just above the source footer:
 {REPORT_LINK && (
   <div className="text-xs text-[#716e6b] mt-4">
-    📊 Also available in Drivepoint:{' '}
+    Also in the report gallery:{' '}
     <a
       href={REPORT_LINK.url}
       target="_blank"
@@ -503,10 +535,12 @@ const REPORT_LINK = {
 
 Rules:
 - `REPORT_LINK` shape: `{ name: string, url: string } | null`.
-- Set to `null` (and omit the footer) if no bundle is a clean intent match.
-  Don't render a generic "go to Reports" link on every artifact.
+- Set it to null, and omit the footer, when no single card is a clean intent
+  match. Do not render a generic "go to Reports" link on every artifact.
 - `COMPANY_ID` comes from the query result's `company_id` column. Never
   hardcode it.
+- Structured and prompt-only cards share this gallery URL. How Build saves
+  the company copy is in `report-catalog.md`, not in this footer.
 
 ---
 

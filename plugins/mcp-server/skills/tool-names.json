@@ -4,16 +4,27 @@
   "skills_root": "plugins/mcp-server/skills/common-skills",
   "tool_verb_prefixes": [
     "get", "list", "save", "read", "run", "import",
-    "preview", "publish", "search", "add", "mark"
+    "preview", "publish", "search", "add", "mark", "review", "map",
+    "write", "validate", "create"
   ],
   "valid_tools": [
     "get_drivepoint_user",
+    "get_profile",
     "list_datasets",
     "list_tables",
     "get_schema",
     "run_query",
     "list_import_definitions",
     "import_data",
+    "get_import_status",
+    "get_import_definition",
+    "preview_import",
+    "save_import",
+    "delete_import",
+    "add_import_to_model",
+    "remove_import_from_model",
+    "list_import_runs",
+    "get_import_run",
     "list_company_plans",
     "get_plan",
     "get_valid_plan_tabs",
@@ -23,7 +34,13 @@
     "add_plan_row",
     "mark_key_driver_or_result",
     "preview_plan_scenario",
+    "get_plan_scenario_preview",
     "save_plan_scenario",
+    "list_company_access",
+    "list_report_grants",
+    "update_report_grants",
+    "list_plan_grants",
+    "update_plan_grants",
     "list_reports",
     "get_report",
     "preview_report",
@@ -31,10 +48,25 @@
     "read_product_mapping_source",
     "save_product_mappings",
     "publish_product_mappings",
+    "save_product_mapping_draft",
+    "review_product_mapping_draft",
+    "publish_product_mapping_draft",
+    "map_product_roster",
     "list_skills",
-    "get_skill"
+    "get_skill",
+    "list_context",
+    "read_context",
+    "write_context",
+    "get_context_history",
+    "validate_context_file",
+    "create_context_file"
   ],
   "allow_non_tool": [
-    "get_data_from_warehouse"
+    "get_data_from_warehouse",
+    "import_id",
+    "preview_id",
+    "save_as",
+    "create_artifact",
+    "run_id"
   ]
 }

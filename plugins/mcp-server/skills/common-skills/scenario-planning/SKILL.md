@@ -53,11 +53,12 @@ You describe each Key Driver change once — a `value`, a `change_type`, and an
 pulls that driver's current Forecast values, expands your rule across the
 window, recalculates through Raptor, and hands back everything you need:
 
-- **`baseline`** — the current (pre-change) values of the Key Results you
-  asked for. _This is your before-series; you never compute it or run a
-  separate call to get it._
-- **`scenario`** — the recalculated values of those Key Results after your
-  rules. _This is your after-series._
+- **`series`** — one entry per Key Result you asked for, with the current
+  (pre-change) `baseline` and the recalculated `scenario` **already joined per
+  Forecast period** inside your window (`periods: [{period, baseline, scenario,
+  delta}]`), plus the horizon-end headline numbers (`endPeriod`, `baselineEnd`,
+  `scenarioEnd`, `deltaEnd`, `deltaPercentEnd`). _This is your before/after
+  data; you never compute it, join it, or run a separate call to get it._
 - **`appliedChanges`** — the exact per-period `before`/`after` the server
   wrote for each driver. _This is your driver-change table; you never
   recompute it._
@@ -67,6 +68,25 @@ window, recalculates through Raptor, and hands back everything you need:
 You do **not** hand-compute month-by-month values, and you do **not** run a
 no-op baseline. One `preview_plan_scenario` call = one scenario, before and
 after, in a single response.
+
+### Slow recalculations — `running` and `get_plan_scenario_preview`
+
+Raptor can take longer than the client's tool-call timeout (Claude gives a
+connector call about 60 seconds). So `preview_plan_scenario` waits up to
+`wait_seconds` (default 40) and then returns:
+
+- `status: "success"` — the result is in the response; carry on to Phase 5.
+- `status: "running"` plus a `preview_id` — the recalculation **keeps running
+  on the server**. Call `get_plan_scenario_preview` with that `preview_id`
+  until it reports `success`.
+- A client-side "timed out after 60s" error with no `preview_id` — the
+  scenario may still be running on the server. Re-send the **identical**
+  request once: it attaches to the running recalculation (or returns the
+  just-finished result) instead of starting another. Do **not** trim the
+  `results` list, split the scenario, or retry repeatedly to dodge the timeout.
+
+Only re-run `preview_plan_scenario` if the poll tool reports the preview
+`failed` or was `interrupted`, or says the `preview_id` was not found.
 
 ### Rule anatomy
 
@@ -200,7 +220,7 @@ single call. You need this to:
 
 You do **not** transcribe these per-period values into the next call, and
 you do **not** run a no-op baseline — `preview_plan_scenario` returns the
-Key-Result `baseline` for you.
+Key-Result baseline (in `series`) for you.
 
 ### Phase 4 — Design and run the scenario (one call, batched rules)
 
@@ -227,7 +247,7 @@ Rules for `results`:
 - Include every Key Result you plan to chart or reference in prose (Cash,
   EBITDA, Net Revenue, Gross Margin components, whatever the target is).
 - Keep the list tight — every metric adds a Raptor lookup, and every metric
-  you list gets both a `baseline` and a `scenario` series back.
+  you list gets both a baseline and a scenario series back.
 
 After the call, **read `skipped` and `missing`.** If a driver you meant to
 move shows up there, your rule was a no-op (percent/absolute value 0), the
@@ -236,8 +256,8 @@ rerun. Do not claim a change that landed in `skipped`/`missing`.
 
 ### Phase 5 — Compare, iterate, render as a chart artifact
 
-Compare the returned `scenario` against `baseline` (both come from the same
-call), Forecast periods only. Compute:
+Compare `scenario` against `baseline` in `series[].periods` (already joined,
+Forecast periods only). The headline numbers are on each series entry:
 
 - **Absolute delta** at the horizon end month (the user's "by when").
 - **Percent delta** at the horizon end month — using the correct sign
@@ -411,28 +431,23 @@ to bottom exactly in this order. The Drivepoint logo sits top-right via
    </LineChart>
    ```
 
-   Build `rows` by inner-joining the tool's `baseline` and `scenario`
-   result series on `date`, over the Forecast periods in your horizon
-   window (both live in the single `preview_plan_scenario` response):
+   `rows` is the tool's own pre-joined series — no joining or filtering needed:
 
    ```jsx
    // result = the preview_plan_scenario response
-   const baseVals = result.baseline[tab].find((m) => m.id === metricId).values;
-   const scenVals = result.scenario[tab].find((m) => m.id === metricId).values;
-
-   const byDate = {};
-   for (const v of baseVals) {
-     if (v.type === "Forecast")
-       byDate[v.date] = { date: v.date, baseline: v.value };
-   }
-   for (const v of scenVals) {
-     if (v.type === "Forecast")
-       (byDate[v.date] ??= { date: v.date }).scenario = v.value;
-   }
-   const rows = Object.values(byDate)
-     .filter((r) => r.date >= startDate && r.date <= endDate)
-     .sort((a, b) => a.date.localeCompare(b.date));
+   const series = result.series.find((s) => s.id === metricId);
+   const rows = series.periods; // [{ period, baseline, scenario, delta }]
+   // <XAxis dataKey="period" />
    ```
+
+   **Keep the artifact source small — this is what makes it render reliably.**
+   Embed only the data the artifact draws as a compact literal: the
+   `periods` for the Key Results you chart (`period`, `baseline`, `scenario`
+   rounded to whole units or two decimals) and the `appliedChanges` rows you
+   show. Do not paste the raw tool response, and do not dump every driver,
+   period, or metric "just in case". A very large inline data literal is the
+   most common reason an artifact fails to appear. Chart at most 2–3 Key
+   Results per artifact; if the user wants more, offer a second one.
 
    **Make the change visible.** A common failure is a chart where "nothing
    looks like it changed" because the two lines are visually identical against
@@ -464,7 +479,7 @@ to bottom exactly in this order. The Drivepoint logo sits top-right via
    Raptor.
 6. **Additional Key Results chart** — only if the user cares about more
    than one output (e.g. Cash _and_ EBITDA): one more `LineChart` per
-   metric, using the same `baseline`/`scenario` join. Never stack
+   metric, using that metric's own `series[].periods`. Never stack
    different currencies or dimensionally different metrics on one axis —
    one chart per metric.
 7. **Recommendation** — a 2–3 sentence closing block (bordered card or
@@ -552,8 +567,9 @@ what static data allows.
 - Do **not** wire the "SAVE TO CURRENT PLAN" / "RUN EXPERIMENT" buttons to
   anything. If you render them (optional, for visual fidelity), they are
   inert and you must keep the source-footer caveat that the workbook is
-  not modified. Committing a scenario requires the Drivepoint webapp — say
-  so if the user asks.
+  not modified. If the user asks to keep the scenario, save it with
+  `save_plan_scenario` (see "Saving and sharing a scenario"), not from the
+  artifact.
 - Do not call the Anthropic API or any MCP server from inside the artifact
   for this skill — the scenario data is computed by Raptor before the
   artifact is built and passed in as static props/data.
@@ -593,9 +609,9 @@ Things that go wrong when the loop is not followed. Do not do these.
    another driver's rule in a second call. Assemble **all** driver rules
    into a single `preview_plan_scenario` call so baseline and scenario are
    internally consistent and diffable.
-3. **Fabricating a before-series.** The `baseline` is returned to you —
-   never eyeball, hand-type, or approximate "before" numbers. If you need
-   before/after, it's already in the response.
+3. **Fabricating a before-series.** The `baseline` is returned to you in
+   `series[].periods` — never eyeball, hand-type, or approximate "before"
+   numbers. If you need before/after, it's already in the response.
 4. **Ignoring NaN drivers.** A NaN driver can't be expanded — the server
    skips those periods and lists the driver in `skipped`. Drop it from the
    scenario and surface it to the user rather than pretending it moved.
@@ -617,8 +633,9 @@ Things that go wrong when the loop is not followed. Do not do these.
 9. **Reading tab names loosely.** `M - Monthly` (with spaces) is not the
    same as `M-Monthly`. Copy tab names verbatim from `get_valid_plan_tabs`.
 10. **Treating scenario output as final numbers.** The workbook is not
-    modified. If the user wants the scenario committed, that requires the
-    Drivepoint webapp — say so explicitly.
+    modified. If the user wants the scenario kept, save it with
+    `save_plan_scenario` in `save_as` mode (see "Saving and sharing a
+    scenario") — only when they ask.
 11. **Inventing the visualization layout.** The Scenario Preview /
     Scenario Details design is fixed (Figma `8019-297`). Build Layout A or
     Layout B as specified above — do not substitute a bare chart or a
@@ -630,7 +647,15 @@ Things that go wrong when the loop is not followed. Do not do these.
 13. **Wiring artifact buttons to actions.** SAVE / RUN buttons are inert;
     toggles and selectors recompute from in-memory data only. No tool,
     network, or storage calls from inside the artifact.
-14. **Ignoring `skipped` / `missing`.** If a rule silently did nothing it
+14. **Retrying a slow preview.** A `running` status or a client timeout means
+    the recalculation is still going, not that it failed. Poll
+    `get_plan_scenario_preview` with the `preview_id` (or, after a timeout
+    with no id, re-send the identical request once); do not shrink `results`
+    or split it into several calls to dodge the timeout.
+15. **Pasting the whole tool response into the artifact.** Embed only the
+    periods and driver changes you draw. Oversized inline data makes the
+    artifact fail to render.
+16. **Ignoring `skipped` / `missing`.** If a rule silently did nothing it
     is reported there. Read it every time; never claim a change that was
     skipped or dropped.
 
@@ -645,10 +670,35 @@ Things that go wrong when the loop is not followed. Do not do these.
 | 1     | `get_valid_plan_tabs`               | Get the roll-forward tab names for the plan.                                                    |
 | 2     | `list_plan_key_drivers_and_results` | Metadata for editable drivers and read-only results on chosen tabs.                             |
 | 3     | `get_plan_key_driver_values`        | Sanity-check drivers (NaN / dataType / rough magnitude) — not transcribed.                      |
-| 4     | `preview_plan_scenario` (rules)     | Expand your rules across the window → Raptor; returns `baseline`, `scenario`, `appliedChanges`. |
+| 4     | `preview_plan_scenario` (rules)     | Expand your rules across the window → Raptor; returns joined `series`, `appliedChanges`. Returns `running` + `preview_id` if slow. |
+| 4     | `get_plan_scenario_preview`         | Poll a `running` preview by `preview_id` until it reports `success`.                            |
 
 All tools above are read-only from the model's perspective — nothing in the
 scenario-preview loop mutates the workbook.
+
+---
+
+## Saving and sharing a scenario
+
+Previews are never saved on their own. Only when the user asks to keep a
+scenario, call `save_plan_scenario` in `save_as` mode (a new model named by the
+user; `update` overwrites the source model, so use it only on an explicit
+request). Build `changes` from the preview's `appliedChanges` and pass
+`confirm: true` only after the user has approved what will be written.
+
+**After a successful `save_as`, ask the user whether they want to share the new
+scenario with team members** — one short question, naming the scenario by its
+name (never its id). The save result carries a `share_prompt` with the steps.
+If they say yes:
+
+1. `list_company_access` — find the people they named and their ids.
+2. Confirm who gets view vs edit.
+3. `list_plan_grants` for the new scenario, then `update_plan_grants` with the
+   existing grants **plus** a `user:{id}` entry per person. It replaces every
+   grant, so never send only the new ones.
+
+Never share without a yes. If the update is refused for the user's role, tell
+them to ask a Drivepoint admin.
 
 ---
 
