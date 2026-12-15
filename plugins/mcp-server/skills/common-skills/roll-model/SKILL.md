@@ -17,7 +17,8 @@ The tools:
   tabs.
 - `roll_plans` — previews (without `confirm`) or queues (with
   `confirm: true`) rolls for up to 25 plans.
-- `get_plan_roll_status` — the current or last roll of each plan.
+- `get_plan_roll_status` — each plan's current last Actual month
+  (`currentLastActualsMonth`, `YYYY-MM`) and its current or last roll.
 - `retry_plan_rolls` — resumes failed rolls from the step that failed.
 
 ---
@@ -33,7 +34,18 @@ The tools:
    asks for it.
 3. **Month.** Ask which month should become the last Actual month, unless
    the user already said it. Pass it as `last_actuals_month` in `YYYY-MM`
-   ("roll to March 2026" is `2026-03`). The rules:
+   ("roll to March 2026" is `2026-03`).
+   - **Relative requests** ("roll forward one month", "roll back two
+     months"): call `get_plan_roll_status` with the plan ids and take each
+     plan's `currentLastActualsMonth`. Add or subtract the months from it.
+     Plans that end up at different target months need one `roll_plans`
+     call per target month.
+   - Get the current month only from `get_plan_roll_status`. Never read
+     plan drivers, key driver values, or worksheet data to find it. If
+     `currentLastActualsMonth` is missing for a plan, ask the user which
+     month to roll that plan to.
+
+   The rules:
    - Forward: the month must be later than the plan's current last Actual
      month and must have ended. The current month and future months are
      refused.
@@ -174,5 +186,8 @@ Only retry when the user asks. Call `retry_plan_rolls` with the plan ids.
 - Never pass a month more than 24 months from the plan's current last
   Actual month, or a month that has not ended.
 - Never guess tab names. Use the exact names from `get_valid_plan_tabs`.
+- Never call `get_plan_drivers`, `get_plan_key_driver_values`, or
+  `list_plan_key_drivers_and_results` to work out a roll month. Use
+  `currentLastActualsMonth` from `get_plan_roll_status`.
 - Never tell the user a roll is done before the chat message or
   `get_plan_roll_status` says so.
