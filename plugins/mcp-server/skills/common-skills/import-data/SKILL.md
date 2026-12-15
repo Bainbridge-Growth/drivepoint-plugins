@@ -38,8 +38,12 @@ The import tools:
 - `get_import_status` — checks on a running import by `import_id`.
 - `import_data_to_plans` — runs one import or Update model on several
   plans in the background (see "Several plans at once").
-- `get_plan_imports_status` — the state of an `import_data_to_plans`
-  batch by `batch_id`.
+- `get_plan_imports_status` — the state of an `import_data_to_plans` or
+  `refresh_plan_chain` batch by `batch_id`.
+- `import_plan_data` — imports from one plan into another, like the
+  add-in's Import Data → Drivepoint Model (see "From another plan").
+- `refresh_plan_chain` — reruns every plan-to-plan import that feeds the
+  given plans, bottom-up (see "From another plan").
 - `get_import_definition` — read-only. An import's SQL, source tables,
   columns, tab, revision and history.
 - `preview_import` — read-only. Dry-runs SQL and returns columns and the
@@ -247,10 +251,12 @@ use `import_data_to_plans`. For a single plan, use `import_data`.
    Neo, call `get_plan_imports_status` with the `batch_id` once when the
    user asks how it is going.
 
-**Skipped and failed plans.** A plan that is being rolled forward or back
-is skipped, both at the start and again right before its import begins.
-A plan that does not exist or that the user cannot edit fails. The other
-plans still run.
+**Skipped plans and refused requests.** The user must be able to edit
+every plan in the call. If any plan does not exist or is not editable,
+the whole request is refused, including the preview, and nothing runs.
+The error lists those plans; offer to run the rest without them. A plan
+that is being rolled forward or back is skipped, both at the start and
+again right before its import begins. The other plans still run.
 
 **While a batch runs.** Three plans import at a time and the rest wait
 their turn. Imports on the same plan never write at the same time: if the
@@ -268,6 +274,50 @@ written. Tell the user and offer to run it again for those plans only.
 **Never** call `import_data_to_plans` or `import_data` again for plans in
 a batch that is still running. Check the chat message or
 `get_plan_imports_status` first.
+
+---
+
+## From another plan
+
+A plan can import data from another plan, like the add-in's Import Data →
+Drivepoint Model. The plan that sends the data needs view access, and the
+plan that receives it needs edit access.
+
+**One link: `import_plan_data`.** Pass the receiving `plan_id`, the
+sending `source_plan_id`, and a `mode`:
+
+- `key_drivers_results` — the Key Driver and Key Result rows from the
+  sending plan's monthly tabs, written to `destination_tab` (required, at
+  most 31 characters). `tab_filter` keeps rows from sending tabs whose
+  name contains the text; `row_filter` keeps rows whose label or id
+  contains it.
+- `m_monthly` — the sending plan's whole M - Monthly, copied into a hidden
+  tab. The filters and `destination_tab` do not apply.
+
+It runs in the background like `import_data`: if it returns `running`,
+poll `get_import_status` with the `import_id`. Do not call it again.
+
+**A whole chain: `refresh_plan_chain`.** When the user wants linked plans
+refreshed ("refresh everything that feeds the 3-Statement"), pass the plans
+at the top of the chain. The server finds every plan that feeds them from
+the plan-to-plan imports recorded on each plan, and reruns each one with
+the same settings, bottom-up.
+
+1. **Preview.** Call it without `confirm`. Show the user `order`: each
+   plan, its level (level 0 runs first), and what it imports from. List
+   `unlinked` plans as having nothing to refresh. A link that was never run
+   (in the add-in or with `import_plan_data`) is not in the order; run it
+   once with `import_plan_data` first.
+2. **Start.** After the user confirms, call it again with `confirm: true`.
+3. **Results.** Same as "Several plans at once": one chat message in Neo,
+   or `get_plan_imports_status` with the `batch_id`. Plans on the same
+   level run together; a level starts only after the previous one has
+   finished and Excel has saved each plan. A plan whose source failed or
+   was skipped is skipped too, so nothing is built on stale numbers.
+
+The whole request is refused if the user lacks edit access to any plan
+that would be refreshed, or view access to any plan it imports from. It is
+also refused if the plans import from each other in a loop.
 
 ---
 
