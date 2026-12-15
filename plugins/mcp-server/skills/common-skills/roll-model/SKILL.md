@@ -50,10 +50,15 @@ The tools:
      plan's ProForma Start Date and does not email the team.
    - Weekly tabs (for example `W - Weekly`) are not rolled. Tell the user
      if they ask for one.
-5. **Preview.** Call `roll_plans` without `confirm`. Nothing changes. Show
+5. **Edit access.** The user must be able to edit every plan in the call.
+   If any plan is missing or not editable, `roll_plans` refuses the whole
+   request, including the preview, and nothing is rolled. The error lists
+   those plans. Tell the user, and offer to roll the rest without them or
+   to wait until they have edit access.
+6. **Preview.** Call `roll_plans` without `confirm`. Nothing changes. Show
    the user each plan as `ready` or `skipped` with its reason, along with
    the direction, the month and the tabs, and ask them to confirm.
-6. **Queue.** After the user confirms, call `roll_plans` with the same
+7. **Queue.** After the user confirms, call `roll_plans` with the same
    arguments and `confirm: true`. Report what came back:
    - `queued` — the roll is running in the background.
    - `skipped` — not rolled, with the reason (see "Plans that are
@@ -62,7 +67,7 @@ The tools:
 
    The preview does not check the month against each plan, so a plan that
    was `ready` can still come back `skipped` here with the reason.
-7. **Tell the user how they will get the result.** In a Neo chat, say that
+8. **Tell the user how they will get the result.** In a Neo chat, say that
    one message with each plan's result will appear in this chat and update
    as the plans finish. Do not call `get_plan_roll_status` over and over.
    Outside Neo, call `get_plan_roll_status` once when the user asks how it
@@ -100,8 +105,9 @@ and the rest wait in the queue. Each roll:
 4. Recalculates the workbook in Excel Online.
 5. Updates the plan's ProForma Start Date in Drivepoint (full roll, or a
    roll that includes `M - Monthly`).
-6. Starts saving the plan's financials to the data warehouse. This
-   finishes in the background a minute or two after the roll.
+6. Starts saving the plan's financials to the data warehouse, then queues
+   the plan sync, the same sync as the Sync button in Drivepoint. Both run
+   in the background and finish a few minutes after the roll.
 7. Emails the team, only for a full roll forward.
 
 While a plan is rolling, imports and edits to that plan are refused. Tell
@@ -117,12 +123,18 @@ more than an hour, the roll fails with "close the file and retry the roll".
 **An import starts writing just as the roll starts.** The roll waits for
 the import to finish (up to 10 minutes) and then rolls.
 
+**The server restarts during a roll.** The roll normally picks up again on
+its own. If it cannot, the server marks it failed within about 20 minutes
+with "the roll stopped before it finished", and the chat message shows
+that. Offer `retry_plan_rolls`, which continues from the step that failed.
+
 ---
 
 ## Results
 
-In a Neo chat, the server posts one message for each `roll_plans` call and
-rewrites it as plans finish. It reads "Plan roll update" while plans are
+In a Neo chat, the server posts one message for each `roll_plans` call as
+soon as the plans are queued, and rewrites it as plans finish. A retry
+updates the same message. It reads "Plan roll update" while plans are
 still rolling or waiting for a file to be closed, and "Plan rolls
 finished" once every plan is done. For each plan it shows the new last
 Actual month and how many tabs were updated, skipped, or failed, or why
@@ -143,6 +155,8 @@ Only retry when the user asks. Call `retry_plan_rolls` with the plan ids.
 - It resumes a `failed` roll, or a `stale` one (no sign of life for 15
   minutes), from the step that failed. Completed steps are not repeated.
 - A plan whose last roll succeeded or is still running is skipped.
+- As with `roll_plans`, if any plan is missing or not editable, nothing is
+  retried.
 - A roll that ran in the Excel add-in cannot be retried here. The user has
   to run it again from the add-in.
 - A failure that will happen again, such as an invalid month, needs a new

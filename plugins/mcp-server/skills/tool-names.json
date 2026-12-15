@@ -5,7 +5,7 @@
   "tool_verb_prefixes": [
     "get", "list", "save", "read", "run", "import",
     "preview", "publish", "search", "add", "mark", "review", "map",
-    "write", "validate", "create"
+    "write", "validate", "create", "refresh"
   ],
   "valid_tools": [
     "get_drivepoint_user",
@@ -31,6 +31,10 @@
     "roll_plans",
     "get_plan_roll_status",
     "retry_plan_rolls",
+    "import_data_to_plans",
+    "get_plan_imports_status",
+    "import_plan_data",
+    "refresh_plan_chain",
     "list_plan_key_drivers_and_results",
     "get_plan_key_driver_values",
     "search_plan_row",
