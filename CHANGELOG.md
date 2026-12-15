@@ -1,5 +1,17 @@
 # Changelog
 
+## mcp-server — net revenue excludes tax (unreleased)
+
+Independent of the Neo release; can merge on its own.
+
+- System prompt, `data-dictionary`, and `cpg-finance-context`: `net_revenue`
+  and `incomeStatement.netRevenue` are net sales plus shipping and exclude
+  sales tax, matching the marts and SmartModel. Documents `taxes` as
+  merchant-collected tax and the new `marketplace_facilitator_taxes` column,
+  and fixes the after-fees formula to `net_revenue + total_fees` (fees are
+  negative).
+- Trial welcome: same gross-to-net wording.
+
 ## mcp-server 0.2.0 — Neo release (unreleased)
 
 Ships with the Neo context release. Merge only together with the
