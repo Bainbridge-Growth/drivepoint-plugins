@@ -25,4 +25,6 @@ webapp-server change that registers the context MCP tools.
   `roll-model` notes that a roll also queues the plan sync, that the chat
   message is posted as soon as plans are queued, and that a roll stopped by
   a server restart is marked failed and can be retried.
+- `roll-model`: `roll_plans` and `retry_plan_rolls` refuse the whole request
+  when any plan is missing or not editable.
 - Tool-name pin: adds `import_data_to_plans` and `get_plan_imports_status`.

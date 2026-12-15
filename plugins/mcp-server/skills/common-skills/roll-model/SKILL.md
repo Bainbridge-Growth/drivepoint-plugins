@@ -50,10 +50,15 @@ The tools:
      plan's ProForma Start Date and does not email the team.
    - Weekly tabs (for example `W - Weekly`) are not rolled. Tell the user
      if they ask for one.
-5. **Preview.** Call `roll_plans` without `confirm`. Nothing changes. Show
+5. **Edit access.** The user must be able to edit every plan in the call.
+   If any plan is missing or not editable, `roll_plans` refuses the whole
+   request, including the preview, and nothing is rolled. The error lists
+   those plans. Tell the user, and offer to roll the rest without them or
+   to wait until they have edit access.
+6. **Preview.** Call `roll_plans` without `confirm`. Nothing changes. Show
    the user each plan as `ready` or `skipped` with its reason, along with
    the direction, the month and the tabs, and ask them to confirm.
-6. **Queue.** After the user confirms, call `roll_plans` with the same
+7. **Queue.** After the user confirms, call `roll_plans` with the same
    arguments and `confirm: true`. Report what came back:
    - `queued` — the roll is running in the background.
    - `skipped` — not rolled, with the reason (see "Plans that are
@@ -62,7 +67,7 @@ The tools:
 
    The preview does not check the month against each plan, so a plan that
    was `ready` can still come back `skipped` here with the reason.
-7. **Tell the user how they will get the result.** In a Neo chat, say that
+8. **Tell the user how they will get the result.** In a Neo chat, say that
    one message with each plan's result will appear in this chat and update
    as the plans finish. Do not call `get_plan_roll_status` over and over.
    Outside Neo, call `get_plan_roll_status` once when the user asks how it
@@ -150,6 +155,8 @@ Only retry when the user asks. Call `retry_plan_rolls` with the plan ids.
 - It resumes a `failed` roll, or a `stale` one (no sign of life for 15
   minutes), from the step that failed. Completed steps are not repeated.
 - A plan whose last roll succeeded or is still running is skipped.
+- As with `roll_plans`, if any plan is missing or not editable, nothing is
+  retried.
 - A roll that ran in the Excel add-in cannot be retried here. The user has
   to run it again from the add-in.
 - A failure that will happen again, such as an invalid month, needs a new
