@@ -100,8 +100,9 @@ and the rest wait in the queue. Each roll:
 4. Recalculates the workbook in Excel Online.
 5. Updates the plan's ProForma Start Date in Drivepoint (full roll, or a
    roll that includes `M - Monthly`).
-6. Starts saving the plan's financials to the data warehouse. This
-   finishes in the background a minute or two after the roll.
+6. Starts saving the plan's financials to the data warehouse, then queues
+   the plan sync, the same sync as the Sync button in Drivepoint. Both run
+   in the background and finish a few minutes after the roll.
 7. Emails the team, only for a full roll forward.
 
 While a plan is rolling, imports and edits to that plan are refused. Tell
@@ -117,12 +118,18 @@ more than an hour, the roll fails with "close the file and retry the roll".
 **An import starts writing just as the roll starts.** The roll waits for
 the import to finish (up to 10 minutes) and then rolls.
 
+**The server restarts during a roll.** The roll normally picks up again on
+its own. If it cannot, the server marks it failed within about 20 minutes
+with "the roll stopped before it finished", and the chat message shows
+that. Offer `retry_plan_rolls`, which continues from the step that failed.
+
 ---
 
 ## Results
 
-In a Neo chat, the server posts one message for each `roll_plans` call and
-rewrites it as plans finish. It reads "Plan roll update" while plans are
+In a Neo chat, the server posts one message for each `roll_plans` call as
+soon as the plans are queued, and rewrites it as plans finish. A retry
+updates the same message. It reads "Plan roll update" while plans are
 still rolling or waiting for a file to be closed, and "Plan rolls
 finished" once every plan is done. For each plan it shows the new last
 Actual month and how many tabs were updated, skipped, or failed, or why

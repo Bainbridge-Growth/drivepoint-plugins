@@ -19,3 +19,10 @@ webapp-server change that registers the context MCP tools.
   now point here instead of carrying the instructions.
 - Tool-name pin: adds `roll_plans`, `get_plan_roll_status`, and
   `retry_plan_rolls`.
+- `import-data` skill: new "Several plans at once" section for
+  `import_data_to_plans` (one import or Update model on up to 25 plans in
+  the background, with one chat message that updates as plans finish).
+  `roll-model` notes that a roll also queues the plan sync, that the chat
+  message is posted as soon as plans are queued, and that a roll stopped by
+  a server restart is marked failed and can be retried.
+- Tool-name pin: adds `import_data_to_plans` and `get_plan_imports_status`.

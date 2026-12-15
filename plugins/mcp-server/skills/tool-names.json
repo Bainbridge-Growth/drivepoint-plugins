@@ -31,6 +31,8 @@
     "roll_plans",
     "get_plan_roll_status",
     "retry_plan_rolls",
+    "import_data_to_plans",
+    "get_plan_imports_status",
     "list_plan_key_drivers_and_results",
     "get_plan_key_driver_values",
     "search_plan_row",

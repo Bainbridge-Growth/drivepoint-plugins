@@ -36,6 +36,10 @@ The import tools:
 - `import_data` — runs one import (pass `definition_id`) or Update model
   (omit it). Runs in the background on the server.
 - `get_import_status` — checks on a running import by `import_id`.
+- `import_data_to_plans` — runs one import or Update model on several
+  plans in the background (see "Several plans at once").
+- `get_plan_imports_status` — the state of an `import_data_to_plans`
+  batch by `batch_id`.
 - `get_import_definition` — read-only. An import's SQL, source tables,
   columns, tab, revision and history.
 - `preview_import` — read-only. Dry-runs SQL and returns columns and the
@@ -208,6 +212,62 @@ An import saved with `save_import` was checked against the data access of
 the person who saved it, and it then runs the same way for anyone in the
 company who can use data imports. Only save SQL the user is comfortable
 sharing with their company.
+
+---
+
+## Several plans at once
+
+When the user wants the same import, or Update model, on more than one
+plan ("refresh Shopify orders in all our models", "update every model"),
+use `import_data_to_plans`. For a single plan, use `import_data`.
+
+1. **Pick the plans.** Call `list_company_plans` and match the plans the
+   user named. At most 25 plans per call; for more, make several calls.
+2. **Pick what to run.**
+   - One import: follow steps 2 to 5 of "Running an import" once. The
+     same `definition_id`, `field_values` and `historical_start_date` are
+     used for every plan in the call. When the user wants different
+     inputs for different plans, make one call per group of plans that
+     share the same inputs.
+   - Update model: omit `definition_id`. Each plan runs its own list of
+     imports with its own saved inputs. A plan with no imports in its
+     list comes back failed with that reason. If the tool says Update
+     model is not enabled, offer a single import instead.
+3. **Preview.** Call `import_data_to_plans` without `confirm`. Nothing
+   runs. Show the user each plan as `ready`, `skipped` or `failed` with
+   its reason, along with what will run, and ask them to confirm.
+4. **Start.** After the user confirms, call it again with the same
+   arguments and `confirm: true`. Plans come back `started`, `skipped`
+   or `failed`, with a `batch_id`.
+5. **Tell the user how they will get the result.** The imports run in the
+   background and can take 20 minutes or more for many plans. In a Neo
+   chat, say that one message with each plan's result will appear in this
+   chat, update as plans finish, and say when every plan is done or
+   failed. Do not call `get_plan_imports_status` over and over. Outside
+   Neo, call `get_plan_imports_status` with the `batch_id` once when the
+   user asks how it is going.
+
+**Skipped and failed plans.** A plan that is being rolled forward or back
+is skipped, both at the start and again right before its import begins.
+A plan that does not exist or that the user cannot edit fails. The other
+plans still run.
+
+**While a batch runs.** Three plans import at a time and the rest wait
+their turn. Imports on the same plan never write at the same time: if the
+plan already has an import running, this one waits up to 15 minutes for
+it and then fails for that plan. Every plan's run is recorded in the
+import log, the same as `import_data`.
+
+**Results.** Each plan ends as `success` (rows written, or imports
+updated for Update model), `partial` (Update model where some imports
+were blocked or failed; report each one with its reason), `failed` (with
+the error), `skipped`, or `interrupted`. `interrupted` means the server
+restarted before that plan finished: its tab may be empty or partly
+written. Tell the user and offer to run it again for those plans only.
+
+**Never** call `import_data_to_plans` or `import_data` again for plans in
+a batch that is still running. Check the chat message or
+`get_plan_imports_status` first.
 
 ---
 
