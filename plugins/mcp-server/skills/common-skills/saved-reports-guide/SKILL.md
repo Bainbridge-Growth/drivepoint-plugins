@@ -2,7 +2,7 @@
 
 How to build, preview, save, and edit a **saved report** in Drivepoint — a
 data-backed report that lives in the Drivepoint app itself, at
-`{{app_base_url}}/<company>/reports`, and renders from a structured
+`{{app_base_url}}/neo/<company>/reports`, and renders from a structured
 report definition.
 
 This is different from an in-chat artifact (see `report-creation-guide.md`):
@@ -384,12 +384,13 @@ rolled back — but treat saves as real: preview first, always.
    framing text) at save time. If you change anything, it's a new draft:
    re-render the artifact and let the user see it before saving.
    After a save, give the user a **clickable link** to the report in chat, e.g.
-   `[<title>]({{app_base_url}}/<company>/reports/mcp/<id>)`, using the returned
-   id. **Always build the link from `{{app_base_url}}`** (this skill is served
-   per-environment, so that token already resolves to the right host — `app` in
-   production, `app-staging` on staging, `app-local` locally); never hardcode
-   `app.drivepoint.io`. If the save is rejected for the author role, hand the
-   definition to a Drivepoint admin instead of retrying.
+   `[<title>]({{app_base_url}}/neo/<company>/reports/<id>)`, using the returned
+   `url` (or `id` with `{{app_base_url}}`). **Always build the link from
+   `{{app_base_url}}`** (this skill is served per-environment, so that token
+   already resolves to the right host — `app` in production, `app-staging` on
+   staging, `app-local` locally); never hardcode `app.drivepoint.io` and never
+   link to the legacy `/reports/mcp/` path. If the save is rejected for the
+   author role, hand the definition to a Drivepoint admin instead of retrying.
 
    **After a NEW report is created, ask the user once whether they want to
    share it with team members** — one short question naming the report by title
