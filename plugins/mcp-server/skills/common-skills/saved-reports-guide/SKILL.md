@@ -313,8 +313,9 @@ rolled back — but treat saves as real: preview first, always.
    environment. Parameterize with `${$CONTEXT.<param>}` tokens and put defaults
    for every param in `context`. Each query should SELECT **exactly** the
    columns and rows its block renders: a `kpiGroup` query returns a **single
-   row** with one column per KPI (and per delta); chart/table queries return
-   the rows to plot or list. Do the rounding, aliasing, and formatting in SQL.
+   row** with one column per KPI and one column per `delta` / `deltas[]`
+   comparison; chart/table queries return the rows to plot or list.
+   Do the rounding, aliasing, and formatting in SQL.
 3. **Preview the data.** `preview_report` with the draft `queries`, `controls`,
    and `report`. Fix every `convention_warnings` entry it returns. Confirm
    every key returns rows, the shape matches the block that will consume it
@@ -324,7 +325,8 @@ rolled back — but treat saves as real: preview first, always.
 4. **Build the report.** Wire each block to a query by `key` — do **not** copy
    rows into the blocks:
    - `kpiGroup` → set the block's `query`, and give each kpi a `column` (and
-     `delta.column`) naming a field in that query's single row.
+     `delta.column` or each `deltas[].column`) naming a field in that query's
+     single row.
    - `chart` → set `chart.query`, plus `xKey` and `series[].key` naming columns
      in that query's rows.
    - `table` → set `table.query`, list `columns` (each `key` a column in the
@@ -433,10 +435,21 @@ with periods as columns):
 - **`kpiGroup`** — a row of KPI cards.
   `{"type": "kpiGroup", "query": "<key>", "kpis": [{...}]}`. The named query
   returns **one row**; each kpi is `{label, column, format?, note?, highlight?,
-delta?}`. `column` names the field in that row to read the value from;
+  delta?, deltas?}`. `column` names the field in that row to read the value from;
   `format` is one of `number | currency | percent | text`; `delta` is
   `{column, goodDirection?}` where `column` holds a fractional change (0.12
   renders as +12%) and `goodDirection` (`up` | `down`, default `up`) colors it.
+  Keep using `delta` for a single unlabeled percent comparison. For a board tile
+  with more than one comparison, use `deltas`: an array of
+  `{column, label?, format?, goodDirection?}`. `label` is the text after the
+  value (`"to budget"`, `"QoQ"`, `"YoY"`). `format` is
+  `percent | bps | currency | number` and defaults to `percent`. `percent` and
+  `bps` are fractional (`0.12` → `+12%`, `0.0127` → `+127 bps`); `currency` and
+  `number` are signed amounts (`667000` → `+$667,000`). Each entry is colored
+  from its own `goodDirection` and sign. `note` may include live
+  `{{queryKey.column}}` or `{{queryKey.column:format}}` tokens, resolved the
+  same way as text blocks. Example:
+  `{"label": "Total net revenue", "column": "net_revenue", "format": "currency", "deltas": [{"column": "vs_budget", "label": "to budget", "format": "percent"}, {"column": "qoq", "label": "QoQ", "format": "percent"}, {"column": "yoy", "label": "YoY", "format": "percent"}]}`.
 - **`chart`** — `{"type": "chart", "chart": {...}}` where chart is
   `{chartType, title?, subtitle?, query, xKey, series, stacked?, orientation?, valueFormat?, height?, colors?}`.
   `subtitle` is a small caption under the title (period or a one-line takeaway).
