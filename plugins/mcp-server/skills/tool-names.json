@@ -74,6 +74,8 @@
     "preview_id",
     "save_as",
     "create_artifact",
-    "run_id"
+    "run_id",
+    "read_tab",
+    "create_header"
   ]
 }

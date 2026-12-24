@@ -1,0 +1,1 @@
+Rules the model upload's AI Wizard follows when it converts a customer's monthly tab into a new "[tab name] - Drivepoint" tab. The upload loads this itself; its tools are not available in a chat, so do not read it to answer a user.
