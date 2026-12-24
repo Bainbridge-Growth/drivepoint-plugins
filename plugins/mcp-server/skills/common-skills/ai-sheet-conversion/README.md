@@ -1,0 +1,1 @@
+How to convert a customer's monthly tab to Drivepoint format: the tab layout, the date header, which rows to keep and how to label them, and how to pick Key Drivers and Key Results. Read when converting a tab to Drivepoint format.

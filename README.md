@@ -86,6 +86,7 @@ drivepoint-plugins/                          ← marketplace root
         brand-contract.json                  ← pinned brand values for artifact skills
         tool-names.json                      ← pinned MCP tool names for common-skills
         common-skills/                       ← list_skills / get_skill (markdown only)
+          ai-sheet-conversion/               ← rules for the model upload's AI Wizard; the api-server reads it with get_skill
           analysis-skills-guide/
           artifact-style-guide/
           context-guide/                     ← how to read and write company / personal context
