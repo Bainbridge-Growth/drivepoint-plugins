@@ -1,1 +1,1 @@
-Rules the model upload's AI Wizard follows when it converts a customer's monthly tab into a new "[tab name] - Drivepoint" tab. The upload loads this itself; its tools are not available in a chat, so do not read it to answer a user.
+Rules for converting a customer's monthly tab to Drivepoint format during a model upload, in the app or with `upload_plan`. The server applies them automatically. To convert tabs from a chat, pass them to `upload_plan`; you don't need to open this skill.
