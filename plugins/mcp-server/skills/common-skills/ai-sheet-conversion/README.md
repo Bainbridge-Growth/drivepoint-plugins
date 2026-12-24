@@ -1,1 +1,1 @@
-Rules for converting a customer's monthly tab to Drivepoint format during a model upload, in the app or with `upload_plan`. The server applies them automatically. To convert tabs from a chat, pass them to `upload_plan`; you don't need to open this skill.
+How to convert a customer's monthly tab to Drivepoint format: the tab layout, the date header, which rows to keep and how to label them, and how to pick Key Drivers and Key Results. Read when converting a tab to Drivepoint format.
