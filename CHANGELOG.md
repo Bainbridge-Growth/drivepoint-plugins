@@ -1,5 +1,25 @@
 # Changelog
 
+## mcp-server 0.3.0, chatgpt 1.1.0 — chat-first onboarding (ENG-4726, unreleased)
+
+Pairs with webapp-server #896. Merge to `main` only after that server change
+is in production: production loads the skills from `main`, and the new text
+names tools and fields that #896 adds.
+
+- System prompt: new "Onboarding & setup" section. Skill discovery now runs
+  after the user has a company. The read-only rule covers warehouse SQL only.
+- New common skill `onboarding`: sources by business model, sync-window
+  scaffolding, folders, P&L conventions, KPI targets, starter routines, and
+  the first weekly update.
+- `starter-prompt`: handles no company and sources that are still syncing.
+- ChatGPT `setup` skill: sets up a workspace in chat instead of stopping when
+  the account has no company, and can save draft routines.
+- `trial/welcome.md`: "I'm ready to get started" and the closing CTA start
+  setup in chat. The Oatwave sample stays.
+- Tool-name pin: adds the onboarding, data-source, folder, upload, and routine
+  tools, plus `get_plan_drivers` and `duplicate_plan`, and the `update`,
+  `upload`, `set`, `duplicate`, `disconnect`, and `send` verbs.
+
 ## mcp-server 0.2.0 — Neo release (unreleased)
 
 Ships with the Neo context release. Merge only together with the

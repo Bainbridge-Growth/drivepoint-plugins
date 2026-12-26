@@ -1,7 +1,7 @@
 {
   "name": "mcp-server",
-  "version": "0.2.0",
-  "description": "Drivepoint MCP server — connects Claude to a Drivepoint brand's analytics data (read-only, BigQuery-backed marts, skills, and plans).",
+  "version": "0.3.0",
+  "description": "Drivepoint MCP server — connects Claude to a Drivepoint brand: chat-first workspace setup, read-only SQL on BigQuery-backed marts, skills, plans, reports, and tools that save context, plan folders, uploads, and draft routines.",
   "author": { "name": "Drivepoint", "url": "https://drivepoint.io" },
   "repository": "https://github.com/Bainbridge-Growth/drivepoint-plugins",
   "keywords": ["mcp", "drivepoint", "bigquery", "analytics", "cpg"]
