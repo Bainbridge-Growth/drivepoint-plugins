@@ -1,0 +1,1 @@
+How to set up a new Drivepoint workspace in chat: which sources to connect by business model, what to do while data syncs, default folders, P&L conventions, KPI targets, starter routines, and the first weekly update. Read when `get_onboarding_status` shows setup is incomplete, right after `create_quickstart_company`, or when the user asks to set up or onboard.

@@ -2,7 +2,8 @@
 
 Paste the message below as your first turn in a new Project conversation.
 It gives the assistant a quick lay of the land before you dig into specific
-questions.
+questions. If your workspace is new or still syncing, it starts or resumes
+setup instead.
 
 Do not upload this file to Project Knowledge — it's a user message, not
 reference material.
@@ -12,7 +13,17 @@ reference material.
 Hi — first time using this. Can you give me a quick lay of the land before
 I ask anything specific?
 
-Run small discovery queries to figure out:
+First check that there is data to look at:
+
+- **No company yet:** don't run queries. Help me set up my workspace right
+  here in chat, using what you already know about my business.
+- **Sources not connected or still syncing:** tell me what is connected, what
+  is still syncing, and roughly how long the first sync takes. Don't guess at
+  numbers. Pick up my setup at the next unfinished step so we use the time.
+- **Data is ready:** continue below. If only part of it is ready, cover that
+  part and say what is missing.
+
+Then run small discovery queries to figure out:
 
 - **Ecommerce:** date range, channels, and currencies present
 - **SmartModel:** actuals date range, what plans exist (the live plan and
@@ -20,7 +31,7 @@ Run small discovery queries to figure out:
   actual vs. forecast months)
 - **Freshness:** most recent ecommerce day and most recent actual month
 
-Then:
+And then:
 
 1. Summarize what you found in a short, scannable format.
 2. Flag anything worth knowing — stale data, monthly gaps, multiple
