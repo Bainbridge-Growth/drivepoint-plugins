@@ -2,7 +2,7 @@
 
 Connects ChatGPT and Codex to the Drivepoint MCP server at
 `https://mcp.drivepoint.ai/mcp`. The server already exposes the tools
-(plans, queries, reports, skills, product mappings). This package is the
+(workspace setup, plans, queries, reports, skills, product mappings). This package is the
 plugin manifest, OAuth declaration, and workflow skills.
 
 Sign-in is the existing Drivepoint OAuth flow. The manifest uses dynamic
@@ -28,7 +28,8 @@ is no OpenID discovery document.
 5. Review the risk warning, continue, and select **Create as a plugin**.
 6. Install it from your personal plugins.
 7. In a Work chat, type `@` and select Drivepoint. Ask which companies
-   you can access. The plugin should call `get_drivepoint_user`.
+   you can access. The plugin should call `get_drivepoint_user`. An account
+   with no company goes straight into workspace setup in the chat.
 
 Do not choose **No authentication**. The server returns 401 until the
 user signs in through Drivepoint.

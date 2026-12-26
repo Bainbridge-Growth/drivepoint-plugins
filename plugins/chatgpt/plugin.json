@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "drivepoint",
-  "version": "1.0.0",
-  "description": "Ask questions about a connected Drivepoint brand: plans, actuals, ecommerce, and saved reports.",
+  "version": "1.1.0",
+  "description": "Set up a Drivepoint workspace in chat, then ask questions about your brand: plans, actuals, ecommerce, and saved reports.",
   "author": {
     "name": "Drivepoint",
     "url": "https://www.drivepoint.io"
@@ -14,16 +14,16 @@
     "com.openai": {
       "interface": {
         "displayName": "Drivepoint",
-        "shortDescription": "Brand financials from the connected Drivepoint account",
-        "longDescription": "Drivepoint answers questions about the connected account's plans, actuals, ecommerce performance, and saved reports. It reads the brand's Drivepoint data through the signed-in user's permissions and does not invent metrics or companies.",
+        "shortDescription": "Set up Drivepoint and ask about your brand's financials",
+        "longDescription": "Drivepoint answers questions about the connected account's plans, actuals, ecommerce performance, and saved reports. New users can create a workspace, connect data sources, and set up folders, reporting conventions, and draft routines in chat. When the user asks, it can also save context, upload plans, and save reports. It works within the signed-in user's permissions and does not invent metrics or companies.",
         "developerName": "Drivepoint",
         "category": "Productivity",
-        "capabilities": ["Read plans", "Read actuals", "Read reports"],
+        "capabilities": ["Set up a workspace", "Read plans", "Read actuals", "Read reports", "Save context, plans, reports, and draft routines"],
         "websiteURL": "https://www.drivepoint.io",
         "privacyPolicyURL": "https://www.drivepoint.io/terms/mcp-privacy-policy",
         "termsOfServiceURL": "https://www.drivepoint.io/terms/terms-of-service",
         "defaultPrompt": [
-          "What companies can I access in Drivepoint?",
+          "Help me set up Drivepoint for my brand.",
           "Summarize recent actuals for my brand.",
           "Which plan is live, and what does it cover?"
         ],
@@ -39,6 +39,12 @@
               "prompt": "What companies can I access in Drivepoint?",
               "tools_triggered": "get_drivepoint_user",
               "expected_behavior": "Return the signed-in user's companies. Use each company's id, not its display name, as company_id."
+            },
+            {
+              "description": "Set up a workspace in chat",
+              "prompt": "Help me set up Drivepoint for my brand.",
+              "tools_triggered": "get_drivepoint_user, get_onboarding_status, create_quickstart_company",
+              "expected_behavior": "For a user with no companies, infer the company details, confirm them in one sentence without a form, create the workspace, then offer the recommended data sources. For a user with a company, continue from the saved onboarding state."
             },
             {
               "description": "Load the data guide before answering",
@@ -84,7 +90,7 @@
         "commerce_description": "This plugin does not sell products or process payments."
       },
       "publication": {
-        "release_notes": "Initial ChatGPT and Codex package for the Drivepoint MCP server. OAuth uses the existing Drivepoint sign-in. Tools are the live MCP tools."
+        "release_notes": "Adds chat-first setup: create a workspace, connect data sources, and set up context, folders, and draft routines in chat. OAuth uses the existing Drivepoint sign-in. Tools are the live MCP tools."
       }
     }
   }
