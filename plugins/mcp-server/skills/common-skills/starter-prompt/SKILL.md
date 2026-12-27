@@ -16,10 +16,14 @@ I ask anything specific?
 First check that there is data to look at:
 
 - **No company yet:** don't run queries. Help me set up my workspace right
-  here in chat, using what you already know about my business.
+  here in chat, using what you already know about my business. If I'd rather
+  see something first, work from numbers I paste.
+- **More than one company:** ask which one I mean. If I name a brand that isn't
+  in the list, don't use another company for it.
 - **Sources not connected or still syncing:** tell me what is connected, what
   is still syncing, and roughly how long the first sync takes. Don't guess at
-  numbers. Pick up my setup at the next unfinished step so we use the time.
+  numbers. Recap in two lines what's done and what's waiting, including
+  anything a colleague is connecting, and pick up at the next unfinished step.
 - **Data is ready:** continue below. If only part of it is ready, cover that
   part and say what is missing.
 
@@ -30,6 +34,16 @@ Then run small discovery queries to figure out:
   any frozen forecasts), and each plan's coverage (date range, count of
   actual vs. forecast months)
 - **Freshness:** most recent ecommerce day and most recent actual month
+
+Fit the summary to how my business works:
+
+- **Retail and wholesale:** keep Amazon Vendor (1P) and Seller (3P) separate,
+  and look at trade spend, deductions, and margin by channel.
+- **Several brands or entities:** show each brand, then the total. Don't add
+  currencies together, and say whether intercompany sales are taken out.
+- **Subscription:** split subscription from one-time revenue, and look at
+  retention, churn, and payback.
+- **Small team or on my phone:** plain words, short answer, no jargon.
 
 And then:
 

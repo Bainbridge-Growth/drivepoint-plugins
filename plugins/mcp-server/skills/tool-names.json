@@ -6,7 +6,7 @@
     "get", "list", "save", "read", "run", "import",
     "preview", "publish", "search", "add", "mark", "review", "map",
     "write", "validate", "create", "refresh",
-    "update", "upload", "set", "duplicate", "disconnect", "send"
+    "update", "upload", "set", "duplicate", "disconnect", "send", "ledger"
   ],
   "valid_tools": [
     "get_drivepoint_user",
@@ -84,7 +84,12 @@
     "write_context",
     "get_context_history",
     "validate_context_file",
-    "create_context_file"
+    "create_context_file",
+    "ledger_get_income_statement",
+    "ledger_get_balance_sheet",
+    "ledger_drill_cell",
+    "ledger_query_transactions",
+    "ledger_get_variance"
   ],
   "allow_non_tool": [
     "get_data_from_warehouse",
@@ -95,6 +100,7 @@
     "update_artifact",
     "run_id",
     "read_tab",
-    "create_header"
+    "create_header",
+    "create_additional"
   ]
 }

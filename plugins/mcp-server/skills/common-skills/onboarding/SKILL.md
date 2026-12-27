@@ -1,12 +1,13 @@
 # Onboarding
 
-How to take a CPG brand from a new Drivepoint workspace to its first weekly
-update, in chat. The system prompt's "Onboarding & setup" section says when
+How to take a consumer brand, or a group of brands, from a new Drivepoint
+workspace to its first weekly update, in chat. The system prompt's "Onboarding & setup" section says when
 to start and how to create the workspace; this skill has the defaults and the
 exact calls.
 
-`list_skills` and `get_skill` need a `company_id`, so load this skill as soon
-as `create_quickstart_company` returns one.
+`list_skills` and `get_skill` need a `company_id`. Load this skill as soon as
+`create_quickstart_company` returns one, and in any new chat where
+`needsOnboarding` is true for an existing company.
 
 ---
 
@@ -21,6 +22,17 @@ as `create_quickstart_company` returns one.
   it. One topic per message, one question at most.
 - **The user's question comes first.** If they ask something, answer it, then
   return to setup. Every scaffolding item can be skipped.
+- **Use what you already know.** Before asking anything, pull what this chat,
+  the host's memory, project files, and connected apps already say about the
+  brand: channels, retailers, stack, currency, fiscal year, targets. Confirm
+  it in one line and let them correct it. Do not interview, and do not present
+  a guess as a fact.
+- **Stay in one company.** Pass the same `company_id` on every call, including
+  `get_onboarding_status`, which otherwise uses the user's default company. If
+  the user names a different brand or client, stop and follow the
+  multi-company rule in the system prompt.
+- **Match the user.** Use the playbook in section 2 that fits, and their words
+  for things. Combine playbooks when more than one fits.
 - **Save only what the user agreed to**, and report only what a tool result
   confirms was saved.
 
@@ -47,22 +59,129 @@ If the host does not draw cards, do the same steps in chat: give each source's
 `connectUrl` from the `dataSources` list as a link, and confirm folders,
 conventions, and routines in one short message each.
 
+### Returning users
+
+In a new chat, open with a two-line recap from `resume_summary`: what is done
+and ready, then what is pending or delegated and the one next step. For
+example:
+
+> Shopify and Meta are ready, and your folders and margin rules are saved.
+> QuickBooks is still with Dana. Want your first update on commerce data now?
+
+If `resume_summary` is absent, build the recap from `onboarding_state`. If the
+user opened with a question, answer that first and keep the recap to one line.
+
 ---
 
-## 2. Connect sources
+## 2. Playbooks: who you are talking to
+
+Pick from what the user has said and adapt from the first reply. The
+accounting rules here are starting points. The brand's books and its
+accountant decide.
+
+### Omnichannel retail and wholesale
+
+- **Amazon 1P or 3P?** 1P sells to Amazon on purchase orders through Vendor
+  Central (`amazon_vendor`), and revenue is the wholesale price. 3P sells to
+  shoppers through Seller Central (`amazon`), and revenue is the retail price
+  with fees below. Some brands do both: connect both and report them as
+  separate channels.
+- **Sources:** NetSuite or QuickBooks Online, never both. Add Shopify and
+  Amazon as they apply, and Faire (`faire`) if they sell to independents there.
+- **Conventions to capture:** where trade spend, slotting fees, and
+  chargebacks or deductions sit (contra-revenue or opex), whether trade is
+  accrued when the promotion runs or booked when the deduction arrives, and
+  how disputed deductions are treated. Suggest contra-revenue and accrual.
+- **Contribution margin by channel:** net revenue after trade, less COGS, less
+  fulfillment and marketplace fees, less channel marketing. Use the same steps
+  for every channel so they compare.
+- **Folder:** `Trade Spend & Deductions`.
+- **Targets:** trade rate (trade spend / gross wholesale sales), deduction
+  rate (deductions / gross wholesale sales), and contribution margin by
+  channel.
+
+### Multi-entity, HoldCo, or brand aggregator
+
+- **Capture in context:** the entities or subsidiaries, which brand each store
+  and ad account belongs to, each entity's reporting currency, intercompany
+  flows to eliminate, and whether they read results per brand, consolidated,
+  or both.
+- **One workspace or several?** Ask once. One workspace suits brands that share
+  books and one finance team. Separate workspaces suit brands with separate
+  books or different people. Drivepoint does not combine workspaces, so
+  consolidated reporting needs the brands in one.
+- **Check every store.** The connector card shows one row per source type, so
+  Shopify can read `connected` with one store of four. Use `list_data_sources`
+  to see each store and account.
+- **Never add currencies together,** and never call a total consolidated until
+  intercompany flows are out. Convert only at rates the user gives or approves,
+  and state them. Otherwise label it "sum of brands, before eliminations".
+- **NetSuite connected through the API:** `ledger_get_income_statement` and
+  `ledger_get_balance_sheet` take a `subsidiary`.
+- **Folders:** one per brand plus `Consolidated`. **Weekly update:** one line
+  per brand, then the total they chose.
+
+### Subscription and consumables
+
+- **Sources:** Recharge (`recharge`) or Skio (`skio`) with Shopify and
+  accounting. Add TikTok Shop and TikTok Ads if they sell or advertise there.
+- **Conventions to capture:** subscription and one-time revenue as separate
+  lines; whether prepaid plans are deferred until each order ships; what makes
+  a cohort (first order month, or first subscription month); and when a
+  subscriber counts as churned (cancelled, or no order in a set number of days).
+- **Targets:** churn, repeat rate, LTV:CAC, and payback period. Use margin, not
+  revenue, for LTV and payback, and state the time window.
+- **Folder:** `Cohorts & Retention`. **Weekly update:** add a subscriber
+  section with new, cancelled, and net subscribers, and the latest cohort
+  against earlier ones at the same age.
+
+### Bootstrapped or mobile founder
+
+- **Plain words.** Say "should shipping count against your product margin?",
+  not "CM2". Explain a finance term only if you need it.
+- **Short turns.** Two or three sentences, one question, no wide tables.
+- **Ask early:** where they check their cash (the bank, connected through
+  Plaid (`plaid`), or QuickBooks), and where stock counts live (Shopify, a
+  3PL, or Cin7).
+- **Warn before a Connect button:** "This opens Drivepoint in a browser tab.
+  Sign in there, then come back to this chat."
+- Keep setup light: skip folders and the Excel model unless they want them.
+
+### Skeptical, or "show me first"
+
+1. Answer the question or analyze the numbers they pasted, before any setup.
+   Show the math, name what is missing, and never fill gaps with invented
+   figures.
+2. Once they have a workspace, call `update_onboarding_progress` with
+   `sources_deferred` true, plus `pasted_data_analyzed` true if you analyzed
+   their numbers. Offer to save the takeaways as context, dated and labelled
+   as coming from pasted figures.
+3. Only then make one light offer: "Want me to pull this live from your systems
+   so it updates automatically?" If they pass, drop it and keep helping.
+4. While sources are deferred, do not show the connector card or repeat the
+   offer, whatever `next_recommended_action` says. When they ask to connect,
+   set `sources_deferred` to false.
+
+---
+
+## 3. Connect sources
 
 Recommend 2–4 sources from how the brand sells:
 
 | Business model | Recommend | Source ids |
 |---|---|---|
 | **DTC** | Shopify, QuickBooks Online, Meta Ads | `shopify`, `quickbooks`, `meta` |
-| **Amazon-heavy** | Amazon Seller, QuickBooks Online, Meta Ads or Google Ads | `amazon`, `quickbooks`, `meta`, `google_ads` |
-| **Wholesale / omnichannel** | NetSuite or QuickBooks Online, Shopify, Amazon Seller | `netsuite` or `quickbooks`, `shopify`, `amazon` |
+| **Amazon-heavy, 3P** | Amazon Seller, QuickBooks Online, Meta Ads or Google Ads | `amazon`, `quickbooks`, `meta`, `google_ads` |
+| **Amazon-heavy, 1P** | Amazon Vendor, QuickBooks Online or NetSuite | `amazon_vendor`, `quickbooks` or `netsuite` |
+| **Wholesale / omnichannel** | NetSuite or QuickBooks Online, Shopify, Amazon Seller or Vendor, Faire | `netsuite` or `quickbooks`, `shopify`, `amazon` or `amazon_vendor`, `faire` |
+| **Subscription** | Shopify, Recharge or Skio, QuickBooks Online, Meta Ads | `shopify`, `recharge` or `skio`, `quickbooks`, `meta` |
 
 - The server derives `recommendedSources` from the sales channels. If the
   conversation shows a better set (they said they run on NetSuite, or do not
   advertise), pass it as `recommended_sources` to `update_onboarding_progress`
-  before showing the `connectors` card.
+  before showing the `connectors` card. If a source you passed is missing from
+  the `recommendedSources` that comes back, the card will not show it. Send
+  the user to `links.dataSources` for that one.
 - Recommend one accounting system, the one they close their books in.
 - Accounting plus the largest sales channel is enough to start. Ads and the
   rest can follow.
@@ -71,22 +190,54 @@ Recommend 2–4 sources from how the brand sells:
   sources, such as QuickBooks; Amazon also needs `redirect_uri` (use
   `links.dataSources`).
 - A connect link is not a connection. Say a source is connected only when its
-  status is `connected`. For `needs_reconnect`, show `lastError` and offer to
-  reconnect. Never ask for credentials in chat.
+  status is `connected`. Never ask for credentials in chat.
+
+### Someone else has the accounting login
+
+When the user can connect Shopify or Meta but not QuickBooks or NetSuite:
+
+1. Call `update_onboarding_progress` with the accounting source in
+   `delegated_sources`. It is not a blocker, so do not keep asking for it.
+2. Offer a short message they can copy, using `links.dataSources`:
+
+   > Hi <name>, we're setting up Drivepoint for our reporting. Could you
+   > connect <QuickBooks / NetSuite>? It takes a few minutes with an admin
+   > login: <Data Sources link>. Tell me when it's done.
+
+   The person needs access to this workspace for the link to work. Tell the
+   user to invite them first, or to have a workspace admin do it.
+3. Continue with the sources they have, and with scaffolding.
+4. Label every update or P&L until then **"Partial: commerce only until
+   accounting connects"**. Show revenue, orders, and ad spend as available.
+   Leave gross margin, opex, EBITDA, and cash blank rather than estimating.
+
+### When something goes wrong
+
+| What you see | What to do |
+|---|---|
+| Sign-in abandoned: the source is still `not_connected` | Ask what happened, in one line. Offer to retry, to use the Data Sources page (`links.dataSources`), or to come back to it later |
+| `needs_reconnect` | Say what `lastError` says in plain words, then offer a retry with `connectUrl`, or Data Sources if it fails again |
+| `syncStale` is true (over about 45 minutes) | Say it is taking longer than usual and you do not know the finish time. Keep going with scaffolding, and offer support at hello@drivepoint.io |
+| Some sources ready, some not | Use `readySources` only, and name each of the `missingSources` in the answer: "This is Shopify only. Amazon is still loading, so total revenue will be higher." |
+| The company or domain already has a workspace | Do not create another. Suggest asking their workspace admin for an invite, and offer to draft that message. Give hello@drivepoint.io only if they do not know who the admin is |
+
+Two failed attempts on the same source is enough. Offer to defer or delegate it
+and move on.
 
 ---
 
-## 3. Use the sync window
+## 4. Use the sync window
 
 The first sync loads historical orders and GL, then builds the warehouse. Say
 it typically takes 15–20 minutes or more, and longer with a long history. Do
-not promise a finish time, and do not quote numbers until
-`sync.warehouseReady` is true. The sync keeps running if they close the chat.
+not promise a finish time. Quote numbers only from sources that are ready:
+those in `readySources`, or all connected sources once `sync.warehouseReady`
+is true and nothing is missing. The sync keeps running if they close the chat.
 
 Work through these while it runs, in this order unless
 `next_recommended_action` or the user says otherwise.
 
-### 3a. Company context
+### 4a. Company context
 
 Draft a short company profile from the conversation: what they sell, channels,
 retailers, stack, fiscal year, and which plan they run on. Follow
@@ -95,7 +246,7 @@ update it with `write_context`. Otherwise add a file with
 `create_context_file`. Company files need a company admin; if the save is
 refused, say so and offer a personal note.
 
-### 3b. Folders
+### 4b. Folders
 
 Propose these, then call `create_plan_folder` once for each one they keep:
 
@@ -104,7 +255,9 @@ Propose these, then call `create_plan_folder` once for each one they keep:
 - `Channel & SKU Margin`
 - `Board & Investor`
 
-### 3c. P&L and margin conventions
+Swap or add folders from the matching playbook, and keep it to about five.
+
+### 4c. P&L and margin conventions
 
 Suggest the default and explain the effect in a few words:
 
@@ -112,8 +265,13 @@ Suggest the default and explain the effect in a few words:
 |---|---|---|---|
 | 3PL & outbound shipping | `Below GM (CM2)` or `In COGS` | `Below GM (CM2)` | In COGS lowers gross margin; below GM keeps it a product margin |
 | Payment processing fees | `Below GM (CM2)` or `In COGS` | `Below GM (CM2)` | Same effect, smaller |
+| Contribution margin after ad spend | Track it, or stop at CM2 | Track it | What is left after product, fulfillment, and ad costs to cover overhead. Agree which ad costs count |
 | Primary efficiency metric | `MER`, `Blended ROAS`, or `CAC / LTV` | `MER` | The marketing number that leads every update. `CAC / LTV` suits subscription brands |
 | Fiscal reporting view | `Monthly accrual` or `4-4-5 retail` | `Monthly accrual` | `4-4-5 retail` suits brands that report on a retail calendar |
+
+Contribution margin after ad spend is CM2 less variable ad spend (some teams
+call it CM3). Also capture the conventions in the matching playbook: trade
+spend and deductions, prepaid subscriptions, or entities and eliminations.
 
 The user's books decide. If they already treat shipping as COGS, record that.
 The card may open on different selections; what the user applies wins.
@@ -124,43 +282,59 @@ Save the answers to `organization/context/pnl-conventions.md`:
 These are reporting conventions. They do not change the plan or the warehouse,
 so if the data classifies a cost differently, say so when you report it.
 
-### 3d. KPI targets
+### 4d. KPI targets
 
 Ask for the few targets they manage to: net revenue growth, gross margin,
-contribution margin, the efficiency metric from 3c, weeks of supply, and
+contribution margin, the efficiency metric from 4c, weeks of supply, and
 minimum cash. Take only the user's numbers. If they have none, offer to
 suggest some once their history has loaded, or skip.
 
 Save to `organization/context/kpi-targets.md` (`name` `kpi-targets`). Give
 each target its definition, its period, and an "as of" date.
 
-### 3e. Baseline model
+### 4e. Excel models they already use
 
-Ask whether they have a budget or forecast in Excel. If so, have them attach
-the .xlsx, and call `upload_plan` following its description for start dates and
-tab conversion. Pass the `folder_id` of the operating plan folder if you
-created one. After the upload, follow `drivepointify-models` to check it. No
-model is fine: mark it `skipped`.
+Ask what they run the business on in Excel. A budget or forecast is one
+answer. A cohort or LTV model, a trade spend plan, or a SKU COGS sheet counts
+too. If they attach an .xlsx:
 
-### 3f. Starter routines
+1. Call `upload_plan` right away with sensible defaults. Leave the start dates
+   out unless the user gave them, and leave `ai_sheet_conversion_tabs` out. Do
+   not ask about dates or tab conversion first. This replaces the "ask once"
+   step in the tool's description during onboarding.
+2. Pass the `folder_id` of the operating plan folder. If there is none, offer
+   to create it, or upload to the plans root.
+3. Say what you assumed, with real dates: "Uploaded as FY27 Budget. I used
+   actuals through <date> and history from <date>. Tell me if either is
+   wrong." Mention once that monthly tabs can be converted to Drivepoint
+   format if they want that.
+4. For a budget or forecast, follow `drivepointify-models` to check it. For
+   the other kinds, read the file and give them one useful finding. Do not
+   describe a cohort, trade, or COGS sheet as their live plan.
+
+No model is fine: mark it `skipped`.
+
+### 4f. Starter routines
 
 Offer these as drafts:
 
 | Routine | Schedule | `function` | `dataDomains` |
 |---|---|---|---|
-| `Weekly Monday P&L & MER pulse` | `weekly`, `dayOfWeek` 1, `time` 08:00 | `finance` | `general_ledger`, `ecommerce_orders`, `ad_spend` |
+| `Weekly Monday P&L & <metric> pulse` | `weekly`, `dayOfWeek` 1, `time` 08:00 | `finance` | `general_ledger`, `ecommerce_orders`, `ad_spend` |
 | `Monthly close variance brief` | `monthly`, `dayOfMonth` just after their usual close | `finance` | `general_ledger`, `ecommerce_orders` |
 | `Low inventory (<8 wks) alert` (optional) | `weekly`, `dayOfWeek` 1, `time` 08:00 | `demand_planning` | `inventory`, `ecommerce_orders` |
 
-1. Call `list_company_routines` first. Update an existing match by its id
-   instead of creating a duplicate.
+`<metric>` is the efficiency metric they chose in 4c.
+
+1. Call `list_company_routines` first. Update a routine that does the same job
+   by its id instead of creating a duplicate, even if its name says MER.
 2. Call `save_company_routine` with `status` `draft`, the user's `timezone`,
    and `destinations` `["drivepoint"]`. Add an email or Slack channel only if
    the user names it. For `model`, reuse the model on an existing routine,
    otherwise `claude-opus-5-5`.
 3. Write the prompt from their conventions and targets: the metrics, the
-   comparison (plan, prior week, prior year), and what counts as notable. Name
-   the MER or other metric they picked in place of MER where it differs.
+   comparison (plan, prior week, prior year), and what counts as notable. Use
+   their chosen efficiency metric, not MER by default.
 4. The close brief should run after books close. Ask which day that usually
    is. If they do not know, use the 10th.
 5. The inventory alert needs a connected inventory source; do not offer it
@@ -168,12 +342,14 @@ Offer these as drafts:
    then call `set_company_routine_trigger` with `mode` `prompt_check` and
    state the under-8-weeks condition in the prompt.
 
-Drafts do not run. Tell the user to turn them on from the routine page in
-Drivepoint. Never say a draft is scheduled or live.
+Say it plainly: "These are saved as drafts. Nothing runs or sends until you
+turn them on in Drivepoint." Never say a draft is scheduled or live. Then offer
+the value now: "Want me to run your first Monday update right here?" If any
+source is ready, go to section 5.
 
 ---
 
-## 4. First weekly update
+## 5. First weekly update
 
 Draft the format while data finishes syncing, so only the numbers are missing.
 
@@ -183,13 +359,15 @@ Draft the format while data finishes syncing, so only the numbers are missing.
 
 ```
 <Company> weekly update: week of <date>
+<Sources included. If any are missing: "Partial: ...">
 
 Headline: the one thing to know this week, and what to do about it.
 
 Scorecard          Last week   vs. prior week   vs. plan or target
 Net revenue
 Gross margin %
-<MER / ROAS / CAC>
+Contribution margin after ad spend
+<their chosen metric: MER, ROAS, CAC, or LTV:CAC>
 Cash or weeks of supply
 
 What moved: 2–3 drivers, by channel or SKU, each with a dollar impact.
@@ -197,19 +375,24 @@ Watch list: risks and anything off target.
 Decisions needed: the ask, the owner, the date.
 ```
 
+   Add the section from the matching playbook: channels, brands, or
+   subscribers. For a founder, use plain labels and keep it to a phone screen.
 3. Tune it with the user: length, tone, metrics to add or drop.
-4. When `sync.warehouseReady` is true, load `data-dictionary` and
+4. As soon as any source is ready, offer to run it in chat now instead of
+   waiting for Monday. Load `data-dictionary` and
    `sample-queries`, then fill it in from query results. State the date range
    and the last booked month. The GL is usually monthly, so in a weekly update
-   show gross margin for the last closed month and label it. Drop the plan
-   comparison if there is no plan.
+   show gross margin for the last closed month and label it. Show contribution
+   margin after ad spend only for a period that has both costs and ad spend.
+   Drop the plan comparison if there is no plan. If accounting is delegated or
+   a source is missing, put the partial label at the top.
 5. When they approve it, copy the final format into the
-   `Weekly Monday P&L & MER pulse` prompt with `save_company_routine`, and
+   weekly pulse routine's prompt with `save_company_routine`, and
    offer to turn it into a saved report with `saved-reports-guide`.
 
 ---
 
-## 5. Record progress
+## 6. Record progress
 
 After each item is saved or skipped, call `update_onboarding_progress` with
 `scaffolding` set for that item to `completed` or `skipped`:
@@ -222,7 +405,11 @@ After each item is saved or skipped, call `update_onboarding_progress` with
 | `kpi_targets` | `kpi-targets.md` is saved |
 | `baseline_model` | `upload_plan` returned a plan id |
 | `routines` | The drafts are saved |
-| `first_update` | The user approved an update with real numbers |
+| `first_update` | The user approved an update with real numbers. A partial one counts if it was labelled |
+
+The same call takes `delegated_sources`, `sources_deferred`, and
+`pasted_data_analyzed`. Pass them as the tool's input schema describes, and
+update them when they change, such as when accounting connects.
 
 - If a save fails, leave the item alone and tell the user. Do not mark it
   `completed`.
