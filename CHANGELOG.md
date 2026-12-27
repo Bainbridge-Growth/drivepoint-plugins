@@ -17,9 +17,16 @@ names tools and fields that #896 adds.
 - `trial/welcome.md`: "I'm ready to get started" and the closing CTA start
   setup in chat. The Oatwave sample stays.
 - Playbooks in `onboarding`: omnichannel (Amazon 1P and 3P, trade spend),
-  multi-entity, subscription, founder, and show-me-first users. Also covers
-  delegated accounting access, Excel intake without upfront questions, resume
-  recaps, and failed, slow, or partial syncs.
+  multi-entity, subscription, founder, show-me-first, apparel/returns,
+  international/multi-currency/VAT, TikTok Shop/creator-led, F&B cold-chain,
+  PE/Series B board CFO, pre-revenue, Q4 seasonal, and non-core stacks. Also
+  covers text-only host parity, express path and bulk skip, multi-user team
+  onboarding, delegated accounting access, Excel intake without upfront
+  questions, resume recaps, and failed, slow, or partial syncs.
+- Mature-workspace guard: `trial/welcome.md`, `system-prompt`, and
+  `starter-prompt` skip onboarding when `needsOnboarding` or
+  `onboardingApplicable` is false, and treat `needs_reconnect` on established
+  workspaces as a maintenance note.
 - Several companies: a brand the user names that is not in their list never
   continues in an existing workspace.
 - `trial/welcome.md` answers a first question or pasted numbers before any

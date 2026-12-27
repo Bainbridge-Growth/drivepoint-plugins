@@ -25,7 +25,10 @@ First check that there is data to look at:
   numbers. Recap in two lines what's done and what's waiting, including
   anything a colleague is connecting, and pick up at the next unfinished step.
 - **Data is ready:** continue below. If only part of it is ready, cover that
-  part and say what is missing.
+  part and say what is missing. On an established workspace
+  (`needsOnboarding` is false or `onboardingApplicable` is false), a source
+  with `needs_reconnect` is a quick maintenance note, never a reason to launch
+  onboarding.
 
 Then run small discovery queries to figure out:
 
