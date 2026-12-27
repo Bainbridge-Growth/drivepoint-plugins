@@ -16,9 +16,17 @@ names tools and fields that #896 adds.
   the account has no company, and can save draft routines.
 - `trial/welcome.md`: "I'm ready to get started" and the closing CTA start
   setup in chat. The Oatwave sample stays.
-- Tool-name pin: adds the onboarding, data-source, folder, upload, and routine
+- Playbooks in `onboarding`: omnichannel (Amazon 1P and 3P, trade spend),
+  multi-entity, subscription, founder, and show-me-first users. Also covers
+  delegated accounting access, Excel intake without upfront questions, resume
+  recaps, and failed, slow, or partial syncs.
+- Several companies: a brand the user names that is not in their list never
+  continues in an existing workspace.
+- `trial/welcome.md` answers a first question or pasted numbers before any
+  menu. Currency is confirmed instead of assumed to be USD.
+- Tool-name pin: adds the five `ledger_*` tools and the onboarding, data-source, folder, upload, and routine
   tools, plus `get_plan_drivers` and `duplicate_plan`, and the `update`,
-  `upload`, `set`, `duplicate`, `disconnect`, and `send` verbs.
+  `upload`, `set`, `duplicate`, `disconnect`, `send`, and `ledger` verbs.
 
 ## mcp-server 0.2.0 — Neo release (unreleased)
 
