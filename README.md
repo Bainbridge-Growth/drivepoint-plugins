@@ -8,8 +8,8 @@ Drivepoint's Claude products as separate, independently-installable plugins.
 | Plugin           | What it does                                                                                                                                                                                                                                               | Version |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | **`smartmodel`** | SmartModel Protocol v6.0 — the AI-readable grammar for Drivepoint Excel financial models, plus the full SmartModel skill library (builders, analysis, model ops, scenarios). This repo is the **canonical home** of the SmartModel Protocol specification. | 1.6.0   |
-| **`mcp-server`** | The Drivepoint MCP server — connects Claude to a brand's Drivepoint analytics data (read-only, BigQuery-backed marts, skills, plans, and company context).                                                                                                 | 0.2.0   |
-| **`chatgpt`**    | ChatGPT and Codex package for the same MCP server. See `plugins/chatgpt/README.md`.                                                                                                                                                                        | 1.0.0   |
+| **`mcp-server`** | The Drivepoint MCP server — chat-first workspace setup, read-only SQL on a brand's marts, skills, plans, and reports, plus tools that save context, plan folders, uploads, and draft routines.                                                             | 0.3.0   |
+| **`chatgpt`**    | ChatGPT and Codex package for the same MCP server. See `plugins/chatgpt/README.md`.                                                                                                                                                                        | 1.1.0   |
 
 ## Install
 
@@ -94,6 +94,7 @@ drivepoint-plugins/                          ← marketplace root
           drivepointify-models/              ← post-upload plan check; rules stay in the smartmodel skill
           example-artifacts/
           import-data/
+          onboarding/                        ← chat-first workspace setup: sources, conventions, routines, first update
           product-mapping/
           report-catalog/
           report-creation-guide/
@@ -145,8 +146,11 @@ protocol spec and the plugin entry point.
 ## The `mcp-server` Plugin
 
 Packages the Drivepoint MCP server so a Claude session can connect directly to a
-brand's Drivepoint analytics data (read-only). See
-`plugins/mcp-server/README.md` for the tool surface and endpoint configuration.
+brand's Drivepoint data. New users can create a workspace and connect sources in
+chat. Warehouse SQL is read-only; context, plan folders, plan uploads, reports,
+and draft routines are saved through their own tools, within the signed-in
+user's permissions. See `plugins/mcp-server/README.md` for the tool surface and
+endpoint configuration.
 
 > **Note:** `plugins/mcp-server/.mcp.json` points at
 > `https://mcp.drivepoint.ai/mcp` (Streamable HTTP). See
@@ -177,9 +181,9 @@ claude://claude.ai/new?q=Read%20https%3A%2F%2Fgithub.com%2FBainbridge-Growth%2Fd
 https://claude.ai/new?q=Read%20https%3A%2F%2Fgithub.com%2FBainbridge-Growth%2Fdrivepoint-plugins%2Fblob%2Fmain%2Ftrial%2Fwelcome.md%20and%20follow%20the%20instructions%20inside%20it%20exactly
 ```
 
-The link opens a new Claude conversation pre-filled with a prompt that loads `trial/welcome.md`. Claude reads the file, then runs a guided trial experience using a sample CPG brand (Oatwave). The prospect picks from five analysis paths (variance, cohort/margins, inventory/demand planning, investor readiness, SKU rationalization) and sees Drivepoint-quality output on sample data, with a CTA to connect their real data.
+The link opens a new Claude conversation pre-filled with a prompt that loads `trial/welcome.md`. Claude reads the file, then runs a guided trial experience using a sample CPG brand (Oatwave). The prospect picks from five analysis paths (variance, cohort/margins, inventory/demand planning, investor readiness, SKU rationalization) and sees Drivepoint-quality output on sample data, with a CTA to set up a workspace on their real data right in the chat. Prospects who pick "I'm ready to get started" skip the sample and go straight to setup, which needs the Drivepoint connector.
 
-No install required. Works in any Claude surface: browser, Desktop app, or mobile. The `trial/` folder stays at the repo root so these links never change.
+No install required for the sample analysis. Works in any Claude surface: browser, Desktop app, or mobile. The `trial/` folder stays at the repo root so these links never change.
 
 **To update the trial experience**, edit `trial/welcome.md` and push to main. The link never changes.
 

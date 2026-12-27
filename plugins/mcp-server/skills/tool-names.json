@@ -5,11 +5,19 @@
   "tool_verb_prefixes": [
     "get", "list", "save", "read", "run", "import",
     "preview", "publish", "search", "add", "mark", "review", "map",
-    "write", "validate", "create", "refresh"
+    "write", "validate", "create", "refresh",
+    "update", "upload", "set", "duplicate", "disconnect", "send", "ledger"
   ],
   "valid_tools": [
     "get_drivepoint_user",
     "get_profile",
+    "get_onboarding_status",
+    "create_quickstart_company",
+    "update_onboarding_progress",
+    "list_data_sources",
+    "get_data_source_connect_url",
+    "refresh_data_source",
+    "disconnect_data_source",
     "list_datasets",
     "list_tables",
     "get_schema",
@@ -27,6 +35,10 @@
     "get_import_run",
     "list_company_plans",
     "get_plan",
+    "get_plan_drivers",
+    "create_plan_folder",
+    "upload_plan",
+    "duplicate_plan",
     "get_valid_plan_tabs",
     "roll_plans",
     "get_plan_roll_status",
@@ -43,6 +55,12 @@
     "preview_plan_scenario",
     "get_plan_scenario_preview",
     "save_plan_scenario",
+    "list_company_routines",
+    "get_company_routine",
+    "save_company_routine",
+    "set_company_routine_trigger",
+    "run_company_routine_test",
+    "send_company_routine_test",
     "list_company_access",
     "list_report_grants",
     "update_report_grants",
@@ -66,7 +84,12 @@
     "write_context",
     "get_context_history",
     "validate_context_file",
-    "create_context_file"
+    "create_context_file",
+    "ledger_get_income_statement",
+    "ledger_get_balance_sheet",
+    "ledger_drill_cell",
+    "ledger_query_transactions",
+    "ledger_get_variance"
   ],
   "allow_non_tool": [
     "get_data_from_warehouse",
@@ -74,8 +97,10 @@
     "preview_id",
     "save_as",
     "create_artifact",
+    "update_artifact",
     "run_id",
     "read_tab",
-    "create_header"
+    "create_header",
+    "create_additional"
   ]
 }

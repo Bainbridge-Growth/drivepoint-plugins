@@ -1,5 +1,40 @@
 # Changelog
 
+## mcp-server 0.3.0, chatgpt 1.1.0 — chat-first onboarding (ENG-4726, unreleased)
+
+Pairs with webapp-server #896. Merge to `main` only after that server change
+is in production: production loads the skills from `main`, and the new text
+names tools and fields that #896 adds.
+
+- System prompt: new "Onboarding & setup" section. Skill discovery now runs
+  after the user has a company. The read-only rule covers warehouse SQL only.
+- New common skill `onboarding`: sources by business model, sync-window
+  scaffolding, folders, P&L conventions, KPI targets, starter routines, and
+  the first weekly update.
+- `starter-prompt`: handles no company and sources that are still syncing.
+- ChatGPT `setup` skill: sets up a workspace in chat instead of stopping when
+  the account has no company, and can save draft routines.
+- `trial/welcome.md`: "I'm ready to get started" and the closing CTA start
+  setup in chat. The Oatwave sample stays.
+- Playbooks in `onboarding`: omnichannel (Amazon 1P and 3P, trade spend),
+  multi-entity, subscription, founder, show-me-first, apparel/returns,
+  international/multi-currency/VAT, TikTok Shop/creator-led, F&B cold-chain,
+  PE/Series B board CFO, pre-revenue, Q4 seasonal, and non-core stacks. Also
+  covers text-only host parity, express path and bulk skip, multi-user team
+  onboarding, delegated accounting access, Excel intake without upfront
+  questions, resume recaps, and failed, slow, or partial syncs.
+- Mature-workspace guard: `trial/welcome.md`, `system-prompt`, and
+  `starter-prompt` skip onboarding when `needsOnboarding` or
+  `onboardingApplicable` is false, and treat `needs_reconnect` on established
+  workspaces as a maintenance note.
+- Several companies: a brand the user names that is not in their list never
+  continues in an existing workspace.
+- `trial/welcome.md` answers a first question or pasted numbers before any
+  menu. Currency is confirmed instead of assumed to be USD.
+- Tool-name pin: adds the five `ledger_*` tools and the onboarding, data-source, folder, upload, and routine
+  tools, plus `get_plan_drivers` and `duplicate_plan`, and the `update`,
+  `upload`, `set`, `duplicate`, `disconnect`, `send`, and `ledger` verbs.
+
 ## mcp-server 0.2.0 — Neo release (unreleased)
 
 Ships with the Neo context release. Merge only together with the

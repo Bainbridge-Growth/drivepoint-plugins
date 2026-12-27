@@ -3,8 +3,9 @@
 **Published by**: Drivepoint (drivepoint.io)
 
 Connects a Claude session to a Drivepoint brand's analytics data through the
-Drivepoint MCP server — read-only access to the brand's BigQuery-backed data
-marts, plus Drivepoint's analysis skills, plans, and schema-discovery tools.
+Drivepoint MCP server: chat-first workspace setup, read-only SQL on the brand's
+BigQuery-backed data marts, Drivepoint's analysis skills, and tools that read and
+save context, plans, reports, and draft routines.
 
 ## What it provides
 
@@ -16,6 +17,15 @@ Once connected, the Drivepoint MCP server exposes tools such as:
 - `get_plan` / `list_company_plans` — Drivepoint financial plans
 - `get_drivepoint_user` — the connected user's context
 - `get_profile` — stable account id for ChatGPT multi-account linking
+- `get_onboarding_status` / `create_quickstart_company` /
+  `update_onboarding_progress` — set up a workspace in chat and keep progress
+  across chats. The playbook is the `onboarding` skill.
+- `list_data_sources` / `get_data_source_connect_url` — connection status and
+  sign-in links
+- `create_plan_folder` / `upload_plan` — plan folders and Excel model uploads
+- `list_company_routines` / `get_company_routine` / `save_company_routine` /
+  `set_company_routine_trigger` — routines, saved as drafts until the user
+  turns them on in Drivepoint
 - `list_context` / `read_context` / `write_context` / `get_context_history` —
   the company's and the user's own context (facts, definitions, preferences),
   with history. Company writes need a company admin.

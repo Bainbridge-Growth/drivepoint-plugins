@@ -17,8 +17,8 @@
     {
       "name": "mcp-server",
       "source": "./plugins/mcp-server",
-      "description": "Drivepoint MCP server — connect Claude to a brand's Drivepoint analytics data",
-      "version": "0.2.0"
+      "description": "Drivepoint MCP server — set up a Drivepoint workspace in chat and connect Claude to the brand's data, plans, and reports",
+      "version": "0.3.0"
     }
   ]
 }
